@@ -4,6 +4,8 @@
 
 namespace compyled::ast {
 
+void ASTNode::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
+
 void Stmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); };
 
 void Expr::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); };
@@ -230,6 +232,10 @@ template class Value<types::BooleanType>;
 
 namespace visitor {
 
+void Visitor::visitChild(const ASTNode *Node) { Node->accept(this); }
+
+void Visitor::visit(const ASTNode *Node) {}
+
 void Visitor::visit(const Stmt *Stmt) {}
 
 void Visitor::visit(const Expr *Expr) {}
@@ -245,107 +251,107 @@ void Visitor::visit(const ValueType *ValueType) {}
 void Visitor::visit(const Identifier *Identifier) {}
 
 void Visitor::visit(const Parameter *Parameter) {
-  Parameter->name()->accept(this);
-  Parameter->type()->accept(this);
+  visitChild(Parameter->name());
+  visitChild(Parameter->type());
   if (Parameter->defaultValue()) {
-    Parameter->defaultValue()->accept(this);
+    visitChild(Parameter->defaultValue());
   }
 }
 
 void Visitor::visit(const FunctionDeclaration *FunctionDeclaration) {
-  FunctionDeclaration->name()->accept(this);
+  visitChild(FunctionDeclaration->name());
   for (const auto &Parameter : FunctionDeclaration->parameters()) {
-    Parameter->accept(this);
+    visitChild(Parameter.get());
   }
-  FunctionDeclaration->returnType()->accept(this);
-  FunctionDeclaration->body()->accept(this);
+  visitChild(FunctionDeclaration->returnType());
+  visitChild(FunctionDeclaration->body());
 }
 
 void Visitor::visit(const FunctionCall *FunctionCall) {
   for (const auto &Argument : FunctionCall->arguments()) {
-    Argument->accept(this);
+    visitChild(Argument.get());
   }
 }
 
 void Visitor::visit(const BinaryOperation *BinaryOperation) {
-  BinaryOperation->lhs()->accept(this);
-  BinaryOperation->rhs()->accept(this);
+  visitChild(BinaryOperation->lhs());
+  visitChild(BinaryOperation->rhs());
 }
 
-void Visitor::visit(const UnaryOperation *UnaryOperation) { UnaryOperation->rhs()->accept(this); }
+void Visitor::visit(const UnaryOperation *UnaryOperation) { visitChild(UnaryOperation->rhs()); }
 
 void Visitor::visit(const Augassign *Augassign) {
-  Augassign->lhs()->accept(this);
-  Augassign->rhs()->accept(this);
+  visitChild(Augassign->lhs());
+  visitChild(Augassign->rhs());
 }
 
 void Visitor::visit(const TypedAssignment *TypedAssignment) {
-  TypedAssignment->lhs()->accept(this);
-  TypedAssignment->rhs()->accept(this);
-  TypedAssignment->type()->accept(this);
+  visitChild(TypedAssignment->lhs());
+  visitChild(TypedAssignment->rhs());
+  visitChild(TypedAssignment->type());
 }
 
 void Visitor::visit(const Assignment *Assignment) {
   for (const auto &Lhs : Assignment->lhss()) {
-    Lhs.get()->accept(this);
+    visitChild(Lhs.get());
   }
-  Assignment->rhs()->accept(this);
+  visitChild(Assignment->rhs());
 }
 
 void Visitor::visit(const IfExpr *IfExpr) {
-  IfExpr->condition()->accept(this);
-  IfExpr->exprIfTrue()->accept(this);
-  IfExpr->exprIfFalse()->accept(this);
+  visitChild(IfExpr->condition());
+  visitChild(IfExpr->exprIfTrue());
+  visitChild(IfExpr->exprIfFalse());
 }
 
 void Visitor::visit(const Block *Block) {
   for (const auto &Stmt : Block->statements()) {
-    Stmt.get()->accept(this);
+    visitChild(Stmt.get());
   }
 }
 
 void Visitor::visit(const IfStmt *IfStmt) {
-  IfStmt->condition()->accept(this);
-  IfStmt->ifBlock()->accept(this);
+  visitChild(IfStmt->condition());
+  visitChild(IfStmt->ifBlock());
   for (const auto &ElifStmt : IfStmt->elifStmts()) {
-    ElifStmt.get()->accept(this);
+    visitChild(ElifStmt.get());
   }
   if (IfStmt->elseBlock()) {
-    IfStmt->elseBlock()->accept(this);
+    visitChild(IfStmt->elseBlock());
   }
 }
 
 void Visitor::visit(const ElifStmt *ElifStmt) {
-  ElifStmt->condition()->accept(this);
-  ElifStmt->elifBlock()->accept(this);
+  visitChild(ElifStmt->condition());
+  visitChild(ElifStmt->elifBlock());
 }
 
 void Visitor::visit(const ForStmt *ForStmt) {
-  ForStmt->loopVariable()->accept(this);
+  visitChild(ForStmt->loopVariable());
   if (ForStmt->start()) {
-    ForStmt->start()->accept(this);
+    visitChild(ForStmt->start());
   }
-  ForStmt->stop()->accept(this);
+  visitChild(ForStmt->stop());
   if (ForStmt->step()) {
-    ForStmt->step()->accept(this);
+    visitChild(ForStmt->step());
   }
-  ForStmt->block()->accept(this);
+  visitChild(ForStmt->block());
   if (ForStmt->elseBlock()) {
-    ForStmt->elseBlock()->accept(this);
+    visitChild(ForStmt->elseBlock());
   }
 }
 
 void Visitor::visit(const WhileStmt *WhileStmt) {
-  WhileStmt->condition()->accept(this);
-  WhileStmt->block()->accept(this);
+  visitChild(WhileStmt->condition());
+  visitChild(WhileStmt->block());
   if (WhileStmt->elseBlock()) {
-    WhileStmt->elseBlock()->accept(this);
+    visitChild(WhileStmt->elseBlock());
   }
 }
 
 void Visitor::visit(const GlobalStmt *GlobalStmt) {
   for (const auto &Name : GlobalStmt->names()) {
-    Name.get()->accept(this);
+    visitChild(Name.get());
   }
 }
 
@@ -357,13 +363,13 @@ void Visitor::visit(const PassStmt *PassStmt) {}
 
 void Visitor::visit(const ReturnStmt *ReturnStmt) {
   if (ReturnStmt->expression()) {
-    ReturnStmt->expression()->accept(this);
+    visitChild(ReturnStmt->expression());
   }
 }
 
 void Visitor::visit(const Program *Program) {
   for (const auto &Stmt : Program->statements()) {
-    Stmt.get()->accept(this);
+    visitChild(Stmt.get());
   }
 }
 

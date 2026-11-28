@@ -18,7 +18,7 @@ class ASTNode {
 public:
   virtual ~ASTNode() = default;
 
-  virtual void accept(visitor::Visitor *Visitor) const = 0;
+  virtual void accept(visitor::Visitor *Visitor) const;
 };
 
 class Stmt : public ASTNode {
@@ -365,8 +365,11 @@ public:
 namespace visitor {
 
 class Visitor {
+  void visitChild(const ASTNode *Node);
+
 public:
   virtual ~Visitor() = default;
+  virtual void visit(const ASTNode *Node);
   virtual void visit(const Stmt *Stmt);
   virtual void visit(const Expr *Expr);
   virtual void visit(const Value<types::IntegerType> *Value);

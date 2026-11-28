@@ -17,6 +17,7 @@
 #include <exception>
 #include <format>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,82 +28,6 @@ using namespace compyled::parser;
 using namespace compyled::test;
 
 namespace {
-
-using NodePtr = std::unique_ptr<ast::ASTNode>;
-using NodeList = std::vector<std::unique_ptr<ast::ASTNode>>;
-
-// -------------------------------------------------------------------------------------------------
-// Read-only access to the AST fields
-// -------------------------------------------------------------------------------------------------
-//
-// The AST classes expose no accessors, so the tests read their (private) fields through the
-// standard explicit-instantiation trick: access checks do not apply to the template arguments of an
-// explicit instantiation, which lets `PrivateField` capture a pointer to a private member and hand
-// it out through a friend function found by ADL on the tag type.
-//
-// If the AST ever grows public getters, only this section needs to change.
-
-template <typename Tag, typename Tag::Type Member> struct PrivateField {
-  friend typename Tag::Type memberPtr(Tag) { return Member; }
-};
-
-#define AST_FIELD(TagName, Class, FieldType, Field)                                                \
-  struct TagName {                                                                                 \
-    using Type = FieldType Class::*;                                                               \
-    friend Type memberPtr(TagName);                                                                \
-  };                                                                                               \
-  template struct PrivateField<TagName, &Class::Field>
-
-AST_FIELD(IntValue, ast::Value<types::IntegerType>, types::IntegerType, Value_);
-AST_FIELD(FloatValue, ast::Value<types::FloatType>, types::FloatType, Value_);
-AST_FIELD(BoolValue, ast::Value<types::BooleanType>, types::BooleanType, Value_);
-AST_FIELD(ValueTypeType, ast::ValueType, BaseType, Type_);
-AST_FIELD(IdentifierName, ast::Identifier, std::string, Name_);
-AST_FIELD(ParameterName, ast::Parameter, NodePtr, Name_);
-AST_FIELD(ParameterType, ast::Parameter, NodePtr, Type_);
-AST_FIELD(ParameterDefault, ast::Parameter, NodePtr, Default_);
-AST_FIELD(FunctionName, ast::FunctionDeclaration, NodePtr, Name_);
-AST_FIELD(FunctionParameters, ast::FunctionDeclaration, NodeList, Parameters_);
-AST_FIELD(FunctionReturnType, ast::FunctionDeclaration, NodePtr, ReturnType_);
-AST_FIELD(FunctionBody, ast::FunctionDeclaration, NodePtr, Body_);
-AST_FIELD(CallArguments, ast::FunctionCall, NodeList, Arguments_);
-AST_FIELD(BinaryLhs, ast::BinaryOperation, NodePtr, Lhs_);
-AST_FIELD(BinaryRhs, ast::BinaryOperation, NodePtr, Rhs_);
-AST_FIELD(BinaryOperator, ast::BinaryOperation, const OperatorType, Operator_);
-AST_FIELD(UnaryRhs, ast::UnaryOperation, NodePtr, Rhs_);
-AST_FIELD(UnaryOperator, ast::UnaryOperation, const OperatorType, Operator_);
-AST_FIELD(AugassignLhs, ast::Augassign, NodePtr, Lhs_);
-AST_FIELD(AugassignRhs, ast::Augassign, NodePtr, Rhs_);
-AST_FIELD(AugassignOperator, ast::Augassign, const OperatorType, Operator_);
-AST_FIELD(TypedAssignmentLhs, ast::TypedAssignment, NodePtr, Lhs_);
-AST_FIELD(TypedAssignmentRhs, ast::TypedAssignment, NodePtr, Rhs_);
-AST_FIELD(TypedAssignmentType, ast::TypedAssignment, NodePtr, Type_);
-AST_FIELD(AssignmentLhss, ast::Assignment, NodeList, Lhss_);
-AST_FIELD(AssignmentRhs, ast::Assignment, NodePtr, Rhs_);
-AST_FIELD(IfExprIfTrue, ast::IfExpr, NodePtr, ExprIfTrue_);
-AST_FIELD(IfExprIfFalse, ast::IfExpr, NodePtr, ExprIfFalse_);
-AST_FIELD(IfExprCondition, ast::IfExpr, NodePtr, Condition_);
-AST_FIELD(BlockStatements, ast::Block, NodeList, Statements_);
-AST_FIELD(IfStmtCondition, ast::IfStmt, NodePtr, Condition_);
-AST_FIELD(IfStmtIfTrue, ast::IfStmt, NodePtr, StmtIfTrue_);
-AST_FIELD(IfStmtIfFalse, ast::IfStmt, NodePtr, StmtIfFalse_);
-AST_FIELD(ForStart, ast::ForStmt, NodePtr, Start_);
-AST_FIELD(ForStop, ast::ForStmt, NodePtr, Stop_);
-AST_FIELD(ForStep, ast::ForStmt, NodePtr, Step_);
-AST_FIELD(ForBlock, ast::ForStmt, NodePtr, Block_);
-AST_FIELD(ForElseBlock, ast::ForStmt, NodePtr, ElseBlock_);
-AST_FIELD(WhileCondition, ast::WhileStmt, NodePtr, Condition_);
-AST_FIELD(WhileBlock, ast::WhileStmt, NodePtr, Block_);
-AST_FIELD(WhileElseBlock, ast::WhileStmt, NodePtr, ElseBlock_);
-AST_FIELD(GlobalNames, ast::GlobalStmt, NodeList, Names_);
-AST_FIELD(ReturnExpression, ast::ReturnStmt, NodePtr, Expression_);
-AST_FIELD(ProgramStatements, ast::Program, NodeList, Statements_);
-
-#undef AST_FIELD
-
-template <typename Tag, typename Node> const auto &field(const Node &N) {
-  return N.*memberPtr(Tag{});
-}
 
 // -------------------------------------------------------------------------------------------------
 // AST rendering
@@ -129,10 +54,13 @@ template <typename Tag, typename Node> const auto &field(const Node &N) {
 //   ContinueStmt          continue
 //   GlobalStmt            (global Name...)
 //   Block                 (block Stmt...)
-//   IfStmt                (if Cond Block Else)     (Else is a Block, a nested IfStmt for elif, or
-//   _) WhileStmt             (while Cond Block Else) ForStmt               (for Start Stop Step
-//   Block Else) Parameter             (param Name Type Default) FunctionDeclaration   (def Name
-//   [Param...] ReturnType Block) Program               (program Stmt...)
+//   IfStmt                (if Cond Block [Elif...] Else)
+//   ElifStmt              (elif Cond Block)
+//   WhileStmt             (while Cond Block Else)
+//   ForStmt               (for Var Start Stop Step Block Else)
+//   Parameter             (param Name Type Default)
+//   FunctionDeclaration   (def Name [Param...] ReturnType Block)
+//   Program               (program Stmt...)
 //
 // A missing (null) child is rendered as `_`. A list of nodes is rendered as `[a b c]`.
 
@@ -235,14 +163,19 @@ std::string floatLiteral(types::FloatType V) {
 }
 
 std::string dump(const ast::ASTNode *N);
-std::string dump(const NodePtr &N) { return dump(N.get()); }
 
-std::string dump(const NodeList &Nodes) {
+template <typename T> std::string dump(const std::unique_ptr<T> &N) { return dump(N.get()); }
+
+template <typename T> std::string dump(std::span<const std::unique_ptr<T>> Nodes) {
   std::string S = "[";
   for (std::size_t I = 0; I < Nodes.size(); ++I) {
     S += (I == 0 ? "" : " ") + dump(Nodes[I]);
   }
   return S + "]";
+}
+
+template <typename T> std::string dump(const std::vector<std::unique_ptr<T>> &Nodes) {
+  return dump(std::span<const std::unique_ptr<T>>(Nodes));
 }
 
 // Renders "(Head Part...)".
@@ -254,8 +187,10 @@ std::string sexpr(std::string_view Head, const std::vector<std::string> &Parts =
   return S + ")";
 }
 
-// Renders "(Head Part... Node...)": the elements of `Nodes` are spliced in, without brackets.
-std::string sexpr(std::string_view Head, std::vector<std::string> Parts, const NodeList &Nodes) {
+// Renders "(Head Node...)": the elements of `Nodes` are spliced in, without brackets.
+template <typename T>
+std::string sexpr(std::string_view Head, std::span<const std::unique_ptr<T>> Nodes) {
+  std::vector<std::string> Parts;
   for (const auto &Node : Nodes) {
     Parts.push_back(dump(Node));
   }
@@ -267,47 +202,43 @@ std::string dump(const ast::ASTNode *N) {
     return "_";
   }
   if (const auto *V = dynamic_cast<const ast::Identifier *>(N)) {
-    return field<IdentifierName>(*V);
+    return V->name();
   }
   if (const auto *V = dynamic_cast<const ast::Value<types::IntegerType> *>(N)) {
-    return std::to_string(field<IntValue>(*V));
+    return std::to_string(V->get());
   }
   if (const auto *V = dynamic_cast<const ast::Value<types::FloatType> *>(N)) {
-    return floatLiteral(field<FloatValue>(*V));
+    return floatLiteral(V->get());
   }
   if (const auto *V = dynamic_cast<const ast::Value<types::BooleanType> *>(N)) {
-    return field<BoolValue>(*V) ? "True" : "False";
+    return V->get() ? "True" : "False";
   }
   if (const auto *V = dynamic_cast<const ast::ValueType *>(N)) {
-    return typeName(field<ValueTypeType>(*V));
+    return typeName(V->get());
   }
   if (const auto *V = dynamic_cast<const ast::UnaryOperation *>(N)) {
-    return sexpr(symbol(field<UnaryOperator>(*V)), {dump(field<UnaryRhs>(*V))});
+    return sexpr(symbol(V->operatorType()), {dump(V->rhs())});
   }
   if (const auto *V = dynamic_cast<const ast::BinaryOperation *>(N)) {
-    return sexpr(symbol(field<BinaryOperator>(*V)),
-                 {dump(field<BinaryLhs>(*V)), dump(field<BinaryRhs>(*V))});
+    return sexpr(symbol(V->operatorType()), {dump(V->lhs()), dump(V->rhs())});
   }
   if (const auto *V = dynamic_cast<const ast::IfExpr *>(N)) {
-    return sexpr("ifexpr", {dump(field<IfExprCondition>(*V)), dump(field<IfExprIfTrue>(*V)),
-                            dump(field<IfExprIfFalse>(*V))});
+    return sexpr("ifexpr", {dump(V->condition()), dump(V->exprIfTrue()), dump(V->exprIfFalse())});
   }
   if (const auto *V = dynamic_cast<const ast::FunctionCall *>(N)) {
-    return sexpr("call", {}, field<CallArguments>(*V));
+    return sexpr("call", V->arguments());
   }
   if (const auto *V = dynamic_cast<const ast::Assignment *>(N)) {
-    return sexpr("assign", {dump(field<AssignmentLhss>(*V)), dump(field<AssignmentRhs>(*V))});
+    return sexpr("assign", {dump(V->lhss()), dump(V->rhs())});
   }
   if (const auto *V = dynamic_cast<const ast::TypedAssignment *>(N)) {
-    return sexpr("decl", {dump(field<TypedAssignmentLhs>(*V)), dump(field<TypedAssignmentType>(*V)),
-                          dump(field<TypedAssignmentRhs>(*V))});
+    return sexpr("decl", {dump(V->lhs()), dump(V->type()), dump(V->rhs())});
   }
   if (const auto *V = dynamic_cast<const ast::Augassign *>(N)) {
-    return sexpr("augassign", {symbol(field<AugassignOperator>(*V)), dump(field<AugassignLhs>(*V)),
-                               dump(field<AugassignRhs>(*V))});
+    return sexpr("augassign", {symbol(V->operatorType()), dump(V->lhs()), dump(V->rhs())});
   }
   if (const auto *V = dynamic_cast<const ast::ReturnStmt *>(N)) {
-    return sexpr("return", {dump(field<ReturnExpression>(*V))});
+    return sexpr("return", {dump(V->expression())});
   }
   if (dynamic_cast<const ast::PassStmt *>(N)) {
     return "pass";
@@ -319,34 +250,34 @@ std::string dump(const ast::ASTNode *N) {
     return "continue";
   }
   if (const auto *V = dynamic_cast<const ast::GlobalStmt *>(N)) {
-    return sexpr("global", {}, field<GlobalNames>(*V));
+    return sexpr("global", V->names());
   }
   if (const auto *V = dynamic_cast<const ast::Block *>(N)) {
-    return sexpr("block", {}, field<BlockStatements>(*V));
+    return sexpr("block", V->statements());
   }
   if (const auto *V = dynamic_cast<const ast::IfStmt *>(N)) {
-    return sexpr("if", {dump(field<IfStmtCondition>(*V)), dump(field<IfStmtIfTrue>(*V)),
-                        dump(field<IfStmtIfFalse>(*V))});
+    return sexpr("if", {dump(V->condition()), dump(V->ifBlock()), dump(V->elifStmts()),
+                        dump(V->elseBlock())});
+  }
+  if (const auto *V = dynamic_cast<const ast::ElifStmt *>(N)) {
+    return sexpr("elif", {dump(V->condition()), dump(V->elifBlock())});
   }
   if (const auto *V = dynamic_cast<const ast::WhileStmt *>(N)) {
-    return sexpr("while", {dump(field<WhileCondition>(*V)), dump(field<WhileBlock>(*V)),
-                           dump(field<WhileElseBlock>(*V))});
+    return sexpr("while", {dump(V->condition()), dump(V->block()), dump(V->elseBlock())});
   }
   if (const auto *V = dynamic_cast<const ast::ForStmt *>(N)) {
-    return sexpr("for",
-                 {dump(field<ForStart>(*V)), dump(field<ForStop>(*V)), dump(field<ForStep>(*V)),
-                  dump(field<ForBlock>(*V)), dump(field<ForElseBlock>(*V))});
+    return sexpr("for", {dump(V->loopVariable()), dump(V->start()), dump(V->stop()),
+                         dump(V->step()), dump(V->block()), dump(V->elseBlock())});
   }
   if (const auto *V = dynamic_cast<const ast::Parameter *>(N)) {
-    return sexpr("param", {dump(field<ParameterName>(*V)), dump(field<ParameterType>(*V)),
-                           dump(field<ParameterDefault>(*V))});
+    return sexpr("param", {dump(V->name()), dump(V->type()), dump(V->defaultValue())});
   }
   if (const auto *V = dynamic_cast<const ast::FunctionDeclaration *>(N)) {
-    return sexpr("def", {dump(field<FunctionName>(*V)), dump(field<FunctionParameters>(*V)),
-                         dump(field<FunctionReturnType>(*V)), dump(field<FunctionBody>(*V))});
+    return sexpr("def",
+                 {dump(V->name()), dump(V->parameters()), dump(V->returnType()), dump(V->body())});
   }
   if (const auto *V = dynamic_cast<const ast::Program *>(N)) {
-    return sexpr("program", {}, field<ProgramStatements>(*V));
+    return sexpr("program", V->statements());
   }
   return "<unknown node>";
 }
@@ -354,9 +285,6 @@ std::string dump(const ast::ASTNode *N) {
 // -------------------------------------------------------------------------------------------------
 // Test helpers
 // -------------------------------------------------------------------------------------------------
-
-using NodeRule = NodePtr (*)(Tokenizer &);
-using ListRule = NodeList (*)(Tokenizer &);
 
 // Structural tokens (NewLine, Indent, Dedent, Eof) are compared by type only; their value carries
 // no information.
@@ -403,22 +331,20 @@ template <typename Rule> void expectParseError(Rule Parse, const std::string &So
 
 // Parses `Source` (a single line without '\n') as an expression, which must span all of it.
 void expectExpr(const std::string &Source, std::string_view Want) {
-  expectParse(NodeRule{parseExpression}, Source, Want, Eof());
+  expectParse(parseExpression, Source, Want, Eof());
 }
 
-void expectExprError(const std::string &Source) {
-  expectParseError(NodeRule{parseExpression}, Source);
-}
+void expectExprError(const std::string &Source) { expectParseError(parseExpression, Source); }
 
 // Parses `Source` as a whole file and asserts that it contains exactly the statements `Want`.
 void expectFile(const std::string &Source, const std::vector<std::string> &Want) {
-  expectParse(NodeRule{parseFile}, Source, sexpr("program", Want), Eof());
+  expectParse(parseFile, Source, sexpr("program", Want), Eof());
 }
 
 // Parses `Source` as a whole file that contains exactly one statement.
 void expectStmt(const std::string &Source, const std::string &Want) { expectFile(Source, {Want}); }
 
-void expectFileError(const std::string &Source) { expectParseError(NodeRule{parseFile}, Source); }
+void expectFileError(const std::string &Source) { expectParseError(parseFile, Source); }
 
 // Returns the first token of `Source`.
 Token firstToken(const std::string &Source) {
@@ -891,14 +817,14 @@ TEST(ParserCalls, KeywordArgumentsAreNotSupported) { expectExprError("f(a=1)"); 
 // ------------------------------------------------------------------------------------
 
 TEST(ParserExpressionEnd, StopsBeforeTokensThatCannotContinueTheExpression) {
-  expectParse(NodeRule{parseExpression}, "a b", "a", Id("b"));
-  expectParse(NodeRule{parseExpression}, "a + b = c", "(+ a b)", Op(OperatorType::Assign));
-  expectParse(NodeRule{parseExpression}, "a += 1", "a", Op(OperatorType::UnaryAdd));
-  expectParse(NodeRule{parseExpression}, "a, b", "a", Delim(DelimiterType::Comma));
-  expectParse(NodeRule{parseExpression}, "a: int", "a", Delim(DelimiterType::Colon));
-  expectParse(NodeRule{parseExpression}, "a)", "a", Delim(DelimiterType::RightParenthesis));
-  expectParse(NodeRule{parseExpression}, "a; b", "a", Delim(DelimiterType::Semicolon));
-  expectParse(NodeRule{parseExpression}, "a else b", "a", Kw(KeywordType::Else));
+  expectParse(parseExpression, "a b", "a", Id("b"));
+  expectParse(parseExpression, "a + b = c", "(+ a b)", Op(OperatorType::Assign));
+  expectParse(parseExpression, "a += 1", "a", Op(OperatorType::UnaryAdd));
+  expectParse(parseExpression, "a, b", "a", Delim(DelimiterType::Comma));
+  expectParse(parseExpression, "a: int", "a", Delim(DelimiterType::Colon));
+  expectParse(parseExpression, "a)", "a", Delim(DelimiterType::RightParenthesis));
+  expectParse(parseExpression, "a; b", "a", Delim(DelimiterType::Semicolon));
+  expectParse(parseExpression, "a else b", "a", Kw(KeywordType::Else));
 }
 
 // =================================================================================================
@@ -906,116 +832,116 @@ TEST(ParserExpressionEnd, StopsBeforeTokensThatCannotContinueTheExpression) {
 // =================================================================================================
 
 TEST(ParserExpressionRules, Disjunction) {
-  expectParse(NodeRule{parseDisjunction}, "a or b", "(or a b)", Eof());
-  expectParse(NodeRule{parseDisjunction}, "a or b if c else d", "(or a b)", Kw(KeywordType::If));
+  expectParse(parseDisjunction, "a or b", "(or a b)", Eof());
+  expectParse(parseDisjunction, "a or b if c else d", "(or a b)", Kw(KeywordType::If));
 }
 
 TEST(ParserExpressionRules, Conjunction) {
-  expectParse(NodeRule{parseConjunction}, "a and b and c", "(and (and a b) c)", Eof());
-  expectParse(NodeRule{parseConjunction}, "a and b or c", "(and a b)", Op(OperatorType::LogicalOr));
+  expectParse(parseConjunction, "a and b and c", "(and (and a b) c)", Eof());
+  expectParse(parseConjunction, "a and b or c", "(and a b)", Op(OperatorType::LogicalOr));
 }
 
 TEST(ParserExpressionRules, Inversion) {
-  expectParse(NodeRule{parseInversion}, "not a", "(not a)", Eof());
-  expectParse(NodeRule{parseInversion}, "a < b", "(< a b)", Eof());
-  expectParse(NodeRule{parseInversion}, "not a and b", "(not a)", Op(OperatorType::LogicalAnd));
+  expectParse(parseInversion, "not a", "(not a)", Eof());
+  expectParse(parseInversion, "a < b", "(< a b)", Eof());
+  expectParse(parseInversion, "not a and b", "(not a)", Op(OperatorType::LogicalAnd));
 }
 
 TEST(ParserExpressionRules, Comparison) {
-  expectParse(NodeRule{parseComparison}, "a < b", "(< a b)", Eof());
-  expectParse(NodeRule{parseComparison}, "a | b", "(| a b)", Eof());
-  expectParse(NodeRule{parseComparison}, "a < b and c", "(< a b)", Op(OperatorType::LogicalAnd));
-  expectParseError(NodeRule{parseComparison}, "not a");
+  expectParse(parseComparison, "a < b", "(< a b)", Eof());
+  expectParse(parseComparison, "a | b", "(| a b)", Eof());
+  expectParse(parseComparison, "a < b and c", "(< a b)", Op(OperatorType::LogicalAnd));
+  expectParseError(parseComparison, "not a");
 }
 
 TEST(ParserExpressionRules, BitwiseOr) {
-  expectParse(NodeRule{parseBitwiseOr}, "a | b ^ c", "(| a (^ b c))", Eof());
-  expectParse(NodeRule{parseBitwiseOr}, "a | b < c", "(| a b)", Op(OperatorType::Less));
+  expectParse(parseBitwiseOr, "a | b ^ c", "(| a (^ b c))", Eof());
+  expectParse(parseBitwiseOr, "a | b < c", "(| a b)", Op(OperatorType::Less));
 }
 
 TEST(ParserExpressionRules, BitwiseXor) {
-  expectParse(NodeRule{parseBitwiseXor}, "a ^ b & c", "(^ a (& b c))", Eof());
-  expectParse(NodeRule{parseBitwiseXor}, "a ^ b | c", "(^ a b)", Op(OperatorType::BitwiseOr));
+  expectParse(parseBitwiseXor, "a ^ b & c", "(^ a (& b c))", Eof());
+  expectParse(parseBitwiseXor, "a ^ b | c", "(^ a b)", Op(OperatorType::BitwiseOr));
 }
 
 TEST(ParserExpressionRules, BitwiseAnd) {
-  expectParse(NodeRule{parseBitwiseAnd}, "a & b << c", "(& a (<< b c))", Eof());
-  expectParse(NodeRule{parseBitwiseAnd}, "a & b ^ c", "(& a b)", Op(OperatorType::BitwiseXor));
+  expectParse(parseBitwiseAnd, "a & b << c", "(& a (<< b c))", Eof());
+  expectParse(parseBitwiseAnd, "a & b ^ c", "(& a b)", Op(OperatorType::BitwiseXor));
 }
 
 TEST(ParserExpressionRules, ShiftExpr) {
-  expectParse(NodeRule{parseShiftExpr}, "a << b + c", "(<< a (+ b c))", Eof());
-  expectParse(NodeRule{parseShiftExpr}, "a >> b & c", "(>> a b)", Op(OperatorType::BitwiseAnd));
+  expectParse(parseShiftExpr, "a << b + c", "(<< a (+ b c))", Eof());
+  expectParse(parseShiftExpr, "a >> b & c", "(>> a b)", Op(OperatorType::BitwiseAnd));
 }
 
 TEST(ParserExpressionRules, Sum) {
-  expectParse(NodeRule{parseSum}, "a + b * c", "(+ a (* b c))", Eof());
-  expectParse(NodeRule{parseSum}, "a - b << c", "(- a b)", Op(OperatorType::LeftShift));
+  expectParse(parseSum, "a + b * c", "(+ a (* b c))", Eof());
+  expectParse(parseSum, "a - b << c", "(- a b)", Op(OperatorType::LeftShift));
 }
 
 TEST(ParserExpressionRules, Term) {
-  expectParse(NodeRule{parseTerm}, "a * -b", "(* a (- b))", Eof());
-  expectParse(NodeRule{parseTerm}, "a // b + c", "(// a b)", Op(OperatorType::Add));
+  expectParse(parseTerm, "a * -b", "(* a (- b))", Eof());
+  expectParse(parseTerm, "a // b + c", "(// a b)", Op(OperatorType::Add));
 }
 
 TEST(ParserExpressionRules, Factor) {
-  expectParse(NodeRule{parseFactor}, "-a", "(- a)", Eof());
-  expectParse(NodeRule{parseFactor}, "a ** b", "(** a b)", Eof());
-  expectParse(NodeRule{parseFactor}, "-a * b", "(- a)", Op(OperatorType::Multiply));
+  expectParse(parseFactor, "-a", "(- a)", Eof());
+  expectParse(parseFactor, "a ** b", "(** a b)", Eof());
+  expectParse(parseFactor, "-a * b", "(- a)", Op(OperatorType::Multiply));
 }
 
 TEST(ParserExpressionRules, Power) {
-  expectParse(NodeRule{parsePower}, "a ** b", "(** a b)", Eof());
-  expectParse(NodeRule{parsePower}, "a ** -b", "(** a (- b))", Eof());
-  expectParse(NodeRule{parsePower}, "a ** b * c", "(** a b)", Op(OperatorType::Multiply));
-  expectParseError(NodeRule{parsePower}, "-a");
+  expectParse(parsePower, "a ** b", "(** a b)", Eof());
+  expectParse(parsePower, "a ** -b", "(** a (- b))", Eof());
+  expectParse(parsePower, "a ** b * c", "(** a b)", Op(OperatorType::Multiply));
+  expectParseError(parsePower, "-a");
 }
 
 TEST(ParserExpressionRules, Primary) {
-  expectParse(NodeRule{parsePrimary}, "a", "a", Eof());
-  expectParse(NodeRule{parsePrimary}, "f(1)", "(call 1)", Eof());
-  expectParse(NodeRule{parsePrimary}, "f(1) ** 2", "(call 1)", Op(OperatorType::Exponentiate));
-  expectParseError(NodeRule{parsePrimary}, "-a");
+  expectParse(parsePrimary, "a", "a", Eof());
+  expectParse(parsePrimary, "f(1)", "(call 1)", Eof());
+  expectParse(parsePrimary, "f(1) ** 2", "(call 1)", Op(OperatorType::Exponentiate));
+  expectParseError(parsePrimary, "-a");
 }
 
 TEST(ParserExpressionRules, Atom) {
-  expectParse(NodeRule{parseAtom}, "a", "a", Eof());
-  expectParse(NodeRule{parseAtom}, "7", "7", Eof());
-  expectParse(NodeRule{parseAtom}, "0.25", "0.25", Eof());
-  expectParse(NodeRule{parseAtom}, "True", "True", Eof());
-  expectParse(NodeRule{parseAtom}, "False", "False", Eof());
-  expectParse(NodeRule{parseAtom}, "(a + b)", "(+ a b)", Eof());
-  expectParse(NodeRule{parseAtom}, "f(1)", "f", Delim(DelimiterType::LeftParenthesis));
-  expectParseError(NodeRule{parseAtom}, "-a");
-  expectParseError(NodeRule{parseAtom}, "None");
+  expectParse(parseAtom, "a", "a", Eof());
+  expectParse(parseAtom, "7", "7", Eof());
+  expectParse(parseAtom, "0.25", "0.25", Eof());
+  expectParse(parseAtom, "True", "True", Eof());
+  expectParse(parseAtom, "False", "False", Eof());
+  expectParse(parseAtom, "(a + b)", "(+ a b)", Eof());
+  expectParse(parseAtom, "f(1)", "f", Delim(DelimiterType::LeftParenthesis));
+  expectParseError(parseAtom, "-a");
+  expectParseError(parseAtom, "None");
 }
 
 TEST(ParserExpressionRules, Group) {
-  expectParse(NodeRule{parseGroup}, "(a)", "a", Eof());
-  expectParse(NodeRule{parseGroup}, "(a if b else c)", "(ifexpr b a c)", Eof());
-  expectParse(NodeRule{parseGroup}, "(a) + b", "a", Op(OperatorType::Add));
-  expectParseError(NodeRule{parseGroup}, "a");
-  expectParseError(NodeRule{parseGroup}, "(a");
+  expectParse(parseGroup, "(a)", "a", Eof());
+  expectParse(parseGroup, "(a if b else c)", "(ifexpr b a c)", Eof());
+  expectParse(parseGroup, "(a) + b", "a", Op(OperatorType::Add));
+  expectParseError(parseGroup, "a");
+  expectParseError(parseGroup, "(a");
 }
 
 TEST(ParserExpressionRules, Identifier) {
-  expectParse(NodeRule{parseIdentifier}, "x", "x", Eof());
-  expectParse(NodeRule{parseIdentifier}, "x + 1", "x", Op(OperatorType::Add));
-  expectParseError(NodeRule{parseIdentifier}, "1");
-  expectParseError(NodeRule{parseIdentifier}, "True");
-  expectParseError(NodeRule{parseIdentifier}, "int");
-  expectParseError(NodeRule{parseIdentifier}, "if");
-  expectParseError(NodeRule{parseIdentifier}, "(x)");
+  expectParse(parseIdentifier, "x", "x", Eof());
+  expectParse(parseIdentifier, "x + 1", "x", Op(OperatorType::Add));
+  expectParseError(parseIdentifier, "1");
+  expectParseError(parseIdentifier, "True");
+  expectParseError(parseIdentifier, "int");
+  expectParseError(parseIdentifier, "if");
+  expectParseError(parseIdentifier, "(x)");
 }
 
 TEST(ParserExpressionRules, Arguments) {
-  expectParse(ListRule{parseArguments}, "1)", "[1]", Delim(DelimiterType::RightParenthesis));
-  expectParse(ListRule{parseArguments}, "1, 2)", "[1 2]", Delim(DelimiterType::RightParenthesis));
-  expectParse(ListRule{parseArguments}, "1,)", "[1]", Delim(DelimiterType::RightParenthesis));
-  expectParse(ListRule{parseArguments}, "a + b, f(c),)", "[(+ a b) (call c)]",
+  expectParse(parseArguments, "1)", "[1]", Delim(DelimiterType::RightParenthesis));
+  expectParse(parseArguments, "1, 2)", "[1 2]", Delim(DelimiterType::RightParenthesis));
+  expectParse(parseArguments, "1,)", "[1]", Delim(DelimiterType::RightParenthesis));
+  expectParse(parseArguments, "a + b, f(c),)", "[(+ a b) (call c)]",
               Delim(DelimiterType::RightParenthesis));
-  expectParseError(ListRule{parseArguments}, ", 1)");
-  expectParseError(ListRule{parseArguments}, "1,,)");
+  expectParseError(parseArguments, ", 1)");
+  expectParseError(parseArguments, "1,,)");
 }
 
 // =================================================================================================
@@ -1023,45 +949,43 @@ TEST(ParserExpressionRules, Arguments) {
 // =================================================================================================
 
 TEST(ParserTypes, TypeExpression) {
-  expectParse(NodeRule{parseTypeExpression}, "int", "int", Eof());
-  expectParse(NodeRule{parseTypeExpression}, "float", "float", Eof());
-  expectParse(NodeRule{parseTypeExpression}, "bool", "bool", Eof());
-  expectParse(NodeRule{parseTypeExpression}, "int = 1", "int", Op(OperatorType::Assign));
+  expectParse(parseTypeExpression, "int", "int", Eof());
+  expectParse(parseTypeExpression, "float", "float", Eof());
+  expectParse(parseTypeExpression, "bool", "bool", Eof());
+  expectParse(parseTypeExpression, "int = 1", "int", Op(OperatorType::Assign));
 }
 
-TEST(ParserTypes, NoneIsNotATypeExpression) {
-  expectParseError(NodeRule{parseTypeExpression}, "None");
-}
+TEST(ParserTypes, NoneIsNotATypeExpression) { expectParseError(parseTypeExpression, "None"); }
 
 TEST(ParserTypes, OtherTokensAreNotTypeExpressions) {
-  expectParseError(NodeRule{parseTypeExpression}, "x");
-  expectParseError(NodeRule{parseTypeExpression}, "string");
-  expectParseError(NodeRule{parseTypeExpression}, "1");
-  expectParseError(NodeRule{parseTypeExpression}, "True");
-  expectParseError(NodeRule{parseTypeExpression}, "(int)");
-  expectParseError(NodeRule{parseTypeExpression}, "");
+  expectParseError(parseTypeExpression, "x");
+  expectParseError(parseTypeExpression, "string");
+  expectParseError(parseTypeExpression, "1");
+  expectParseError(parseTypeExpression, "True");
+  expectParseError(parseTypeExpression, "(int)");
+  expectParseError(parseTypeExpression, "");
 }
 
 TEST(ParserTypes, ReturnAnnotation) {
-  expectParse(NodeRule{parseReturnAnnotation}, "int", "int", Eof());
-  expectParse(NodeRule{parseReturnAnnotation}, "float", "float", Eof());
-  expectParse(NodeRule{parseReturnAnnotation}, "bool", "bool", Eof());
-  expectParse(NodeRule{parseReturnAnnotation}, "None", "None", Eof());
-  expectParse(NodeRule{parseReturnAnnotation}, "None:", "None", Delim(DelimiterType::Colon));
-  expectParseError(NodeRule{parseReturnAnnotation}, "x");
-  expectParseError(NodeRule{parseReturnAnnotation}, "False");
-  expectParseError(NodeRule{parseReturnAnnotation}, ":");
+  expectParse(parseReturnAnnotation, "int", "int", Eof());
+  expectParse(parseReturnAnnotation, "float", "float", Eof());
+  expectParse(parseReturnAnnotation, "bool", "bool", Eof());
+  expectParse(parseReturnAnnotation, "None", "None", Eof());
+  expectParse(parseReturnAnnotation, "None:", "None", Delim(DelimiterType::Colon));
+  expectParseError(parseReturnAnnotation, "x");
+  expectParseError(parseReturnAnnotation, "False");
+  expectParseError(parseReturnAnnotation, ":");
 }
 
 TEST(ParserTypes, Annotation) {
-  expectParse(NodeRule{parseAnnotation}, ": int", "int", Eof());
-  expectParse(NodeRule{parseAnnotation}, ":float", "float", Eof());
-  expectParse(NodeRule{parseAnnotation}, ": bool = True", "bool", Op(OperatorType::Assign));
-  expectParseError(NodeRule{parseAnnotation}, "int");
-  expectParseError(NodeRule{parseAnnotation}, ": None");
-  expectParseError(NodeRule{parseAnnotation}, ": x");
-  expectParseError(NodeRule{parseAnnotation}, ":");
-  expectParseError(NodeRule{parseAnnotation}, "-> int");
+  expectParse(parseAnnotation, ": int", "int", Eof());
+  expectParse(parseAnnotation, ":float", "float", Eof());
+  expectParse(parseAnnotation, ": bool = True", "bool", Op(OperatorType::Assign));
+  expectParseError(parseAnnotation, "int");
+  expectParseError(parseAnnotation, ": None");
+  expectParseError(parseAnnotation, ": x");
+  expectParseError(parseAnnotation, ":");
+  expectParseError(parseAnnotation, "-> int");
 }
 
 // =================================================================================================
@@ -1232,16 +1156,15 @@ TEST(ParserAugassign, NonNameTargetsAreAcceptedByTheParser) {
 // ---------------
 
 TEST(ParserAssignmentRule, ParsesEveryVariant) {
-  expectParse(NodeRule{parseAssignment}, "f(x)", "(call x)", Eof());
-  expectParse(NodeRule{parseAssignment}, "x: int", "(decl x int _)", Eof());
-  expectParse(NodeRule{parseAssignment}, "x: int = 1", "(decl x int 1)", Eof());
-  expectParse(NodeRule{parseAssignment}, "x -= 1", "(augassign -= x 1)", Eof());
-  expectParse(NodeRule{parseAssignment}, "x = y = 1", "(assign [x y] 1)", Eof());
+  expectParse(parseAssignment, "f(x)", "(call x)", Eof());
+  expectParse(parseAssignment, "x: int", "(decl x int _)", Eof());
+  expectParse(parseAssignment, "x: int = 1", "(decl x int 1)", Eof());
+  expectParse(parseAssignment, "x -= 1", "(augassign -= x 1)", Eof());
+  expectParse(parseAssignment, "x = y = 1", "(assign [x y] 1)", Eof());
 }
 
 TEST(ParserAssignmentRule, StopsAtTheEndOfTheStatement) {
-  expectParse(NodeRule{parseAssignment}, "x = 1; y = 2", "(assign [x] 1)",
-              Delim(DelimiterType::Semicolon));
+  expectParse(parseAssignment, "x = 1; y = 2", "(assign [x] 1)", Delim(DelimiterType::Semicolon));
 }
 
 // Return
@@ -1249,21 +1172,21 @@ TEST(ParserAssignmentRule, StopsAtTheEndOfTheStatement) {
 
 TEST(ParserReturn, WithoutValue) {
   expectStmt("return\n", "(return _)");
-  expectParse(NodeRule{parseReturnStmt}, "return", "(return _)", Eof());
+  expectParse(parseReturnStmt, "return", "(return _)", Eof());
 }
 
 TEST(ParserReturn, WithValue) {
   expectStmt("return 1\n", "(return 1)");
   expectStmt("return a + b\n", "(return (+ a b))");
   expectStmt("return a if b else c\n", "(return (ifexpr b a c))");
-  expectParse(NodeRule{parseReturnStmt}, "return x", "(return x)", Eof());
+  expectParse(parseReturnStmt, "return x", "(return x)", Eof());
 }
 
 TEST(ParserReturn, MultipleValuesAreAnError) { expectFileError("return a, b\n"); }
 
 TEST(ParserReturn, RuleRequiresTheKeyword) {
-  expectParseError(NodeRule{parseReturnStmt}, "x");
-  expectParseError(NodeRule{parseReturnStmt}, "pass");
+  expectParseError(parseReturnStmt, "x");
+  expectParseError(parseReturnStmt, "pass");
 }
 
 // pass, break, continue
@@ -1271,23 +1194,23 @@ TEST(ParserReturn, RuleRequiresTheKeyword) {
 
 TEST(ParserKeywordStatements, Pass) {
   expectStmt("pass\n", "pass");
-  expectParse(NodeRule{parsePassStmt}, "pass", "pass", Eof());
-  expectParseError(NodeRule{parsePassStmt}, "break");
-  expectParseError(NodeRule{parsePassStmt}, "x");
+  expectParse(parsePassStmt, "pass", "pass", Eof());
+  expectParseError(parsePassStmt, "break");
+  expectParseError(parsePassStmt, "x");
 }
 
 TEST(ParserKeywordStatements, Break) {
   expectStmt("break\n", "break");
-  expectParse(NodeRule{parseBreakStmt}, "break", "break", Eof());
-  expectParseError(NodeRule{parseBreakStmt}, "continue");
-  expectParseError(NodeRule{parseBreakStmt}, "x");
+  expectParse(parseBreakStmt, "break", "break", Eof());
+  expectParseError(parseBreakStmt, "continue");
+  expectParseError(parseBreakStmt, "x");
 }
 
 TEST(ParserKeywordStatements, Continue) {
   expectStmt("continue\n", "continue");
-  expectParse(NodeRule{parseContinueStmt}, "continue", "continue", Eof());
-  expectParseError(NodeRule{parseContinueStmt}, "pass");
-  expectParseError(NodeRule{parseContinueStmt}, "x");
+  expectParse(parseContinueStmt, "continue", "continue", Eof());
+  expectParseError(parseContinueStmt, "pass");
+  expectParseError(parseContinueStmt, "x");
 }
 
 TEST(ParserKeywordStatements, TrailingTokensAreAnError) {
@@ -1302,7 +1225,7 @@ TEST(ParserKeywordStatements, TrailingTokensAreAnError) {
 
 TEST(ParserGlobal, SingleName) {
   expectStmt("global x\n", "(global x)");
-  expectParse(NodeRule{parseGlobalStmt}, "global x", "(global x)", Eof());
+  expectParse(parseGlobalStmt, "global x", "(global x)", Eof());
 }
 
 TEST(ParserGlobal, SeveralNames) {
@@ -1311,19 +1234,18 @@ TEST(ParserGlobal, SeveralNames) {
 }
 
 TEST(ParserGlobal, RuleStopsAfterTheLastName) {
-  expectParse(NodeRule{parseGlobalStmt}, "global x y", "(global x)", Id("y"));
-  expectParse(NodeRule{parseGlobalStmt}, "global x; y", "(global x)",
-              Delim(DelimiterType::Semicolon));
+  expectParse(parseGlobalStmt, "global x y", "(global x)", Id("y"));
+  expectParse(parseGlobalStmt, "global x; y", "(global x)", Delim(DelimiterType::Semicolon));
 }
 
 TEST(ParserGlobal, MissingNameIsAnError) {
   expectFileError("global\n");
-  expectParseError(NodeRule{parseGlobalStmt}, "global");
+  expectParseError(parseGlobalStmt, "global");
 }
 
 TEST(ParserGlobal, TrailingCommaIsAnError) {
   expectFileError("global x,\n");
-  expectParseError(NodeRule{parseGlobalStmt}, "global x,");
+  expectParseError(parseGlobalStmt, "global x,");
 }
 
 TEST(ParserGlobal, NonNamesAreAnError) {
@@ -1336,26 +1258,26 @@ TEST(ParserGlobal, NonNamesAreAnError) {
 
 TEST(ParserGlobal, MissingCommaIsAnError) { expectFileError("global x y\n"); }
 
-TEST(ParserGlobal, RuleRequiresTheKeyword) { expectParseError(NodeRule{parseGlobalStmt}, "x"); }
+TEST(ParserGlobal, RuleRequiresTheKeyword) { expectParseError(parseGlobalStmt, "x"); }
 
 // Simple statement rule
 // ---------------------
 
 TEST(ParserSimpleStmtRule, ParsesOneSimpleStatement) {
-  expectParse(NodeRule{parseSimpleStmt}, "pass", "pass", Eof());
-  expectParse(NodeRule{parseSimpleStmt}, "break", "break", Eof());
-  expectParse(NodeRule{parseSimpleStmt}, "continue", "continue", Eof());
-  expectParse(NodeRule{parseSimpleStmt}, "return 1", "(return 1)", Eof());
-  expectParse(NodeRule{parseSimpleStmt}, "global x", "(global x)", Eof());
-  expectParse(NodeRule{parseSimpleStmt}, "x = 1", "(assign [x] 1)", Eof());
-  expectParse(NodeRule{parseSimpleStmt}, "pass; break", "pass", Delim(DelimiterType::Semicolon));
+  expectParse(parseSimpleStmt, "pass", "pass", Eof());
+  expectParse(parseSimpleStmt, "break", "break", Eof());
+  expectParse(parseSimpleStmt, "continue", "continue", Eof());
+  expectParse(parseSimpleStmt, "return 1", "(return 1)", Eof());
+  expectParse(parseSimpleStmt, "global x", "(global x)", Eof());
+  expectParse(parseSimpleStmt, "x = 1", "(assign [x] 1)", Eof());
+  expectParse(parseSimpleStmt, "pass; break", "pass", Delim(DelimiterType::Semicolon));
 }
 
 TEST(ParserSimpleStmtRule, CompoundStatementsAreNotSimple) {
-  expectParseError(NodeRule{parseSimpleStmt}, "if x: pass");
-  expectParseError(NodeRule{parseSimpleStmt}, "while x: pass");
-  expectParseError(NodeRule{parseSimpleStmt}, "for i in range(3): pass");
-  expectParseError(NodeRule{parseSimpleStmt}, "def f() -> None: pass");
+  expectParseError(parseSimpleStmt, "if x: pass");
+  expectParseError(parseSimpleStmt, "while x: pass");
+  expectParseError(parseSimpleStmt, "for i in range(3): pass");
+  expectParseError(parseSimpleStmt, "def f() -> None: pass");
 }
 
 // Several simple statements on one line
@@ -1388,18 +1310,18 @@ TEST(ParserSimpleStmts, CompoundStatementAfterSemicolonIsAnError) {
 }
 
 TEST(ParserSimpleStmts, RuleConsumesTheNewLine) {
-  expectParse(ListRule{parseSimpleStmts}, "pass\n", "[pass]", Eof());
-  expectParse(ListRule{parseSimpleStmts}, "pass; break\n", "[pass break]", Eof());
-  expectParse(ListRule{parseSimpleStmts}, "pass;\n", "[pass]", Eof());
-  expectParse(ListRule{parseSimpleStmts}, "pass\nbreak\n", "[pass]", Kw(KeywordType::Break));
-  expectParse(ListRule{parseSimpleStmts}, "pass; x = 1\nbreak\n", "[pass (assign [x] 1)]",
+  expectParse(parseSimpleStmts, "pass\n", "[pass]", Eof());
+  expectParse(parseSimpleStmts, "pass; break\n", "[pass break]", Eof());
+  expectParse(parseSimpleStmts, "pass;\n", "[pass]", Eof());
+  expectParse(parseSimpleStmts, "pass\nbreak\n", "[pass]", Kw(KeywordType::Break));
+  expectParse(parseSimpleStmts, "pass; x = 1\nbreak\n", "[pass (assign [x] 1)]",
               Kw(KeywordType::Break));
 }
 
 TEST(ParserSimpleStmts, RuleRejectsMalformedLines) {
-  expectParseError(ListRule{parseSimpleStmts}, "pass break\n");
-  expectParseError(ListRule{parseSimpleStmts}, "pass;;\n");
-  expectParseError(ListRule{parseSimpleStmts}, "if x: pass\n");
+  expectParseError(parseSimpleStmts, "pass break\n");
+  expectParseError(parseSimpleStmts, "pass;;\n");
+  expectParseError(parseSimpleStmts, "if x: pass\n");
 }
 
 // =================================================================================================
@@ -1409,60 +1331,62 @@ TEST(ParserSimpleStmts, RuleRejectsMalformedLines) {
 // if / elif / else
 // ----------------
 
-TEST(ParserIf, IndentedBlock) { expectStmt("if x:\n    pass\n", "(if x (block pass) _)"); }
+TEST(ParserIf, IndentedBlock) { expectStmt("if x:\n    pass\n", "(if x (block pass) [] _)"); }
 
 TEST(ParserIf, BlockWithSeveralStatements) {
-  expectStmt("if x:\n    y = 1\n    z = 2\n", "(if x (block (assign [y] 1) (assign [z] 2)) _)");
+  expectStmt("if x:\n    y = 1\n    z = 2\n", "(if x (block (assign [y] 1) (assign [z] 2)) [] _)");
   expectStmt("if x:\n    y = 1; z = 2\n    pass\n",
-             "(if x (block (assign [y] 1) (assign [z] 2) pass) _)");
+             "(if x (block (assign [y] 1) (assign [z] 2) pass) [] _)");
 }
 
 TEST(ParserIf, BlockOnTheSameLine) {
-  expectStmt("if x: pass\n", "(if x (block pass) _)");
-  expectStmt("if x: y = 1; z = 2\n", "(if x (block (assign [y] 1) (assign [z] 2)) _)");
-  expectStmt("if x: pass;\n", "(if x (block pass) _)");
+  expectStmt("if x: pass\n", "(if x (block pass) [] _)");
+  expectStmt("if x: y = 1; z = 2\n", "(if x (block (assign [y] 1) (assign [z] 2)) [] _)");
+  expectStmt("if x: pass;\n", "(if x (block pass) [] _)");
 }
 
 TEST(ParserIf, ConditionIsAnExpression) {
-  expectStmt("if a < b and not c: pass\n", "(if (and (< a b) (not c)) (block pass) _)");
-  expectStmt("if a if b else c: pass\n", "(if (ifexpr b a c) (block pass) _)");
-  expectStmt("if f(x): pass\n", "(if (call x) (block pass) _)");
+  expectStmt("if a < b and not c: pass\n", "(if (and (< a b) (not c)) (block pass) [] _)");
+  expectStmt("if a if b else c: pass\n", "(if (ifexpr b a c) (block pass) [] _)");
+  expectStmt("if f(x): pass\n", "(if (call x) (block pass) [] _)");
 }
 
 TEST(ParserIf, Else) {
   expectStmt("if x:\n    a = 1\nelse:\n    a = 2\n",
-             "(if x (block (assign [a] 1)) (block (assign [a] 2)))");
-  expectStmt("if x: pass\nelse: break\n", "(if x (block pass) (block break))");
+             "(if x (block (assign [a] 1)) [] (block (assign [a] 2)))");
+  expectStmt("if x: pass\nelse: break\n", "(if x (block pass) [] (block break))");
 }
 
-TEST(ParserIf, ElifIsANestedIf) {
+TEST(ParserIf, Elif) {
   expectStmt("if a:\n    x = 1\nelif b:\n    x = 2\n",
-             "(if a (block (assign [x] 1)) (if b (block (assign [x] 2)) _))");
+             "(if a (block (assign [x] 1)) [(elif b (block (assign [x] 2)))] _)");
 }
 
 TEST(ParserIf, ElifElse) {
   expectStmt("if a:\n    x = 1\nelif b:\n    x = 2\nelse:\n    x = 3\n",
-             "(if a (block (assign [x] 1)) (if b (block (assign [x] 2)) (block (assign [x] 3))))");
+             "(if a (block (assign [x] 1)) [(elif b (block (assign [x] 2)))] "
+             "(block (assign [x] 3)))");
 }
 
 TEST(ParserIf, SeveralElifs) {
   expectStmt("if a: pass\nelif b: break\nelif c: continue\nelse: return\n",
-             "(if a (block pass) (if b (block break) (if c (block continue) (block (return _)))))");
+             "(if a (block pass) [(elif b (block break)) (elif c (block continue))] "
+             "(block (return _)))");
 }
 
 TEST(ParserIf, NestedIfInsideABlock) {
   expectStmt("if a:\n    if b:\n        pass\n    else:\n        break\nelse:\n    continue\n",
-             "(if a (block (if b (block pass) (block break))) (block continue))");
+             "(if a (block (if b (block pass) [] (block break))) [] (block continue))");
 }
 
 TEST(ParserIf, ElseAfterDedentBelongsToTheOuterIf) {
   expectStmt("if a:\n    if b:\n        pass\nelse:\n    break\n",
-             "(if a (block (if b (block pass) _)) (block break))");
+             "(if a (block (if b (block pass) [] _)) [] (block break))");
 }
 
 TEST(ParserIf, StatementAfterTheBlock) {
-  expectFile("if x:\n    pass\ny = 1\n", {"(if x (block pass) _)", "(assign [y] 1)"});
-  expectFile("if x: pass\ny = 1\n", {"(if x (block pass) _)", "(assign [y] 1)"});
+  expectFile("if x:\n    pass\ny = 1\n", {"(if x (block pass) [] _)", "(assign [y] 1)"});
+  expectFile("if x: pass\ny = 1\n", {"(if x (block pass) [] _)", "(assign [y] 1)"});
 }
 
 TEST(ParserIf, MissingColonIsAnError) {
@@ -1498,18 +1422,31 @@ TEST(ParserIf, ElseWithConditionIsAnError) { expectFileError("if a: pass\nelse b
 TEST(ParserIf, ElseWithoutColonIsAnError) { expectFileError("if a: pass\nelse pass\n"); }
 
 TEST(ParserIf, RuleParsesTheWholeStatement) {
-  expectParse(NodeRule{parseIfElifStmt}, "if a: pass\n", "(if a (block pass) _)", Eof());
-  expectParse(NodeRule{parseIfElifStmt}, "if a: pass\nelif b: pass\nelse: pass\nx\n",
-              "(if a (block pass) (if b (block pass) (block pass)))", Id("x"));
-  expectParseError(NodeRule{parseIfElifStmt}, "while a: pass\n");
+  expectParse(parseIfStmt, "if a: pass\n", "(if a (block pass) [] _)", Eof());
+  expectParse(parseIfStmt, "if a: pass\nelif b: pass\nelse: pass\nx\n",
+              "(if a (block pass) [(elif b (block pass))] (block pass))", Id("x"));
+  expectParseError(parseIfStmt, "while a: pass\n");
+  expectParseError(parseIfStmt, "elif a: pass\n");
+}
+
+TEST(ParserElif, Rule) {
+  expectParse(parseElifStmt, "elif a: pass\n", "(elif a (block pass))", Eof());
+  expectParse(parseElifStmt, "elif a:\n    pass\nx\n", "(elif a (block pass))", Id("x"));
+  expectParse(parseElifStmt, "elif a: pass\nelif b: pass\n", "(elif a (block pass))",
+              Kw(KeywordType::Elif));
+  expectParse(parseElifStmt, "elif a: pass\nelse: pass\n", "(elif a (block pass))",
+              Kw(KeywordType::Else));
+  expectParseError(parseElifStmt, "if a: pass\n");
+  expectParseError(parseElifStmt, "elif: pass\n");
+  expectParseError(parseElifStmt, "elif a pass\n");
 }
 
 TEST(ParserElseBlock, Rule) {
-  expectParse(NodeRule{parseElseBlock}, "else: pass\n", "(block pass)", Eof());
-  expectParse(NodeRule{parseElseBlock}, "else:\n    pass\nx\n", "(block pass)", Id("x"));
-  expectParseError(NodeRule{parseElseBlock}, "else pass\n");
-  expectParseError(NodeRule{parseElseBlock}, "elif x: pass\n");
-  expectParseError(NodeRule{parseElseBlock}, "pass\n");
+  expectParse(parseElseBlock, "else: pass\n", "(block pass)", Eof());
+  expectParse(parseElseBlock, "else:\n    pass\nx\n", "(block pass)", Id("x"));
+  expectParseError(parseElseBlock, "else pass\n");
+  expectParseError(parseElseBlock, "elif x: pass\n");
+  expectParseError(parseElseBlock, "pass\n");
 }
 
 // while
@@ -1535,7 +1472,7 @@ TEST(ParserWhile, Else) {
 
 TEST(ParserWhile, BreakAndContinueInsideTheBlock) {
   expectStmt("while x:\n    if y:\n        break\n    continue\n",
-             "(while x (block (if y (block break) _) continue) _)");
+             "(while x (block (if y (block break) [] _) continue) _)");
 }
 
 TEST(ParserWhile, ElifIsAnError) { expectFileError("while x: pass\nelif y: pass\n"); }
@@ -1548,38 +1485,38 @@ TEST(ParserWhile, MalformedStatementsAreAnError) {
 }
 
 TEST(ParserWhile, Rule) {
-  expectParse(NodeRule{parseWhileStmt}, "while x: pass\ny\n", "(while x (block pass) _)", Id("y"));
-  expectParseError(NodeRule{parseWhileStmt}, "if x: pass\n");
+  expectParse(parseWhileStmt, "while x: pass\ny\n", "(while x (block pass) _)", Id("y"));
+  expectParseError(parseWhileStmt, "if x: pass\n");
 }
 
 // for
 // ---
 
 TEST(ParserFor, RangeWithStop) {
-  expectStmt("for i in range(10):\n    pass\n", "(for _ 10 _ (block pass) _)");
+  expectStmt("for i in range(10):\n    pass\n", "(for i _ 10 _ (block pass) _)");
 }
 
 TEST(ParserFor, RangeWithStartAndStop) {
-  expectStmt("for i in range(1, 10): pass\n", "(for 1 10 _ (block pass) _)");
+  expectStmt("for i in range(1, 10): pass\n", "(for i 1 10 _ (block pass) _)");
 }
 
 TEST(ParserFor, RangeWithStartStopAndStep) {
-  expectStmt("for i in range(1, 10, 2): pass\n", "(for 1 10 2 (block pass) _)");
+  expectStmt("for i in range(1, 10, 2): pass\n", "(for i 1 10 2 (block pass) _)");
 }
 
 TEST(ParserFor, RangeArgumentsAreExpressions) {
   expectStmt("for i in range(a + 1, f(n), -1): pass\n",
-             "(for (+ a 1) (call n) (- 1) (block pass) _)");
+             "(for i (+ a 1) (call n) (- 1) (block pass) _)");
 }
 
 TEST(ParserFor, Else) {
   expectStmt("for i in range(3):\n    break\nelse:\n    pass\n",
-             "(for _ 3 _ (block break) (block pass))");
+             "(for i _ 3 _ (block break) (block pass))");
 }
 
 TEST(ParserFor, BlockWithSeveralStatements) {
   expectStmt("for i in range(n):\n    s += i\n    t *= i\n",
-             "(for _ n _ (block (augassign += s i) (augassign *= t i)) _)");
+             "(for i _ n _ (block (augassign += s i) (augassign *= t i)) _)");
 }
 
 TEST(ParserFor, WrongNumberOfRangeArgumentsIsAnError) {
@@ -1616,9 +1553,9 @@ TEST(ParserFor, MissingPartsAreAnError) {
 }
 
 TEST(ParserFor, Rule) {
-  expectParse(NodeRule{parseForStmt}, "for i in range(3): pass\nx\n", "(for _ 3 _ (block pass) _)",
+  expectParse(parseForStmt, "for i in range(3): pass\nx\n", "(for i _ 3 _ (block pass) _)",
               Id("x"));
-  expectParseError(NodeRule{parseForStmt}, "while x: pass\n");
+  expectParseError(parseForStmt, "while x: pass\n");
 }
 
 // Function definitions
@@ -1672,8 +1609,8 @@ TEST(ParserFunctionDef, BodyWithCompoundStatements) {
              "        if i % 2 == 0:\n"
              "            s += i\n"
              "    return s\n",
-             "(def f [(param n int _)] int (block (decl s int 0) (for _ n _ (block (if (== (% i 2) "
-             "0) (block (augassign += s i)) _)) _) (return s)))");
+             "(def f [(param n int _)] int (block (decl s int 0) (for i _ n _ (block (if (== "
+             "(% i 2) 0) (block (augassign += s i)) [] _)) _) (return s)))");
 }
 
 TEST(ParserFunctionDef, NestedFunction) {
@@ -1735,84 +1672,81 @@ TEST(ParserFunctionDef, MalformedParameterListsAreAnError) {
 }
 
 TEST(ParserFunctionDef, Rule) {
-  expectParse(NodeRule{parseFunctionDef}, "def f() -> None: pass\nx\n",
-              "(def f [] None (block pass))", Id("x"));
-  expectParseError(NodeRule{parseFunctionDef}, "f() -> None: pass\n");
+  expectParse(parseFunctionDef, "def f() -> None: pass\nx\n", "(def f [] None (block pass))",
+              Id("x"));
+  expectParseError(parseFunctionDef, "f() -> None: pass\n");
 }
 
 TEST(ParserParameter, Rule) {
-  expectParse(NodeRule{parseParameter}, "a: int", "(param a int _)", Eof());
-  expectParse(NodeRule{parseParameter}, "a: float = 1.5", "(param a float 1.5)", Eof());
-  expectParse(NodeRule{parseParameter}, "a: bool = x or y", "(param a bool (or x y))", Eof());
-  expectParse(NodeRule{parseParameter}, "a: int, b: int", "(param a int _)",
-              Delim(DelimiterType::Comma));
-  expectParse(NodeRule{parseParameter}, "a: int)", "(param a int _)",
-              Delim(DelimiterType::RightParenthesis));
-  expectParseError(NodeRule{parseParameter}, "a");
-  expectParseError(NodeRule{parseParameter}, "a = 1");
-  expectParseError(NodeRule{parseParameter}, "a: None");
-  expectParseError(NodeRule{parseParameter}, "a: int =");
-  expectParseError(NodeRule{parseParameter}, "1: int");
+  expectParse(parseParameter, "a: int", "(param a int _)", Eof());
+  expectParse(parseParameter, "a: float = 1.5", "(param a float 1.5)", Eof());
+  expectParse(parseParameter, "a: bool = x or y", "(param a bool (or x y))", Eof());
+  expectParse(parseParameter, "a: int, b: int", "(param a int _)", Delim(DelimiterType::Comma));
+  expectParse(parseParameter, "a: int)", "(param a int _)", Delim(DelimiterType::RightParenthesis));
+  expectParseError(parseParameter, "a");
+  expectParseError(parseParameter, "a = 1");
+  expectParseError(parseParameter, "a: None");
+  expectParseError(parseParameter, "a: int =");
+  expectParseError(parseParameter, "1: int");
 }
 
 TEST(ParserDefault, Rule) {
-  expectParse(NodeRule{parseDefault}, "= 1", "1", Eof());
-  expectParse(NodeRule{parseDefault}, "= a + b", "(+ a b)", Eof());
-  expectParse(NodeRule{parseDefault}, "= 1, b: int", "1", Delim(DelimiterType::Comma));
-  expectParseError(NodeRule{parseDefault}, "1");
-  expectParseError(NodeRule{parseDefault}, "=");
-  expectParseError(NodeRule{parseDefault}, "== 1");
+  expectParse(parseDefault, "= 1", "1", Eof());
+  expectParse(parseDefault, "= a + b", "(+ a b)", Eof());
+  expectParse(parseDefault, "= 1, b: int", "1", Delim(DelimiterType::Comma));
+  expectParseError(parseDefault, "1");
+  expectParseError(parseDefault, "=");
+  expectParseError(parseDefault, "== 1");
 }
 
 // Compound statement rule
 // -----------------------
 
 TEST(ParserCompoundStmtRule, ParsesEveryCompoundStatement) {
-  expectParse(NodeRule{parseCompoundStmt}, "if x: pass\n", "(if x (block pass) _)", Eof());
-  expectParse(NodeRule{parseCompoundStmt}, "while x: pass\n", "(while x (block pass) _)", Eof());
-  expectParse(NodeRule{parseCompoundStmt}, "for i in range(3): pass\n",
-              "(for _ 3 _ (block pass) _)", Eof());
-  expectParse(NodeRule{parseCompoundStmt}, "def f() -> None: pass\n",
-              "(def f [] None (block pass))", Eof());
+  expectParse(parseCompoundStmt, "if x: pass\n", "(if x (block pass) [] _)", Eof());
+  expectParse(parseCompoundStmt, "while x: pass\n", "(while x (block pass) _)", Eof());
+  expectParse(parseCompoundStmt, "for i in range(3): pass\n", "(for i _ 3 _ (block pass) _)",
+              Eof());
+  expectParse(parseCompoundStmt, "def f() -> None: pass\n", "(def f [] None (block pass))", Eof());
 }
 
 TEST(ParserCompoundStmtRule, SimpleStatementsAreNotCompound) {
-  expectParseError(NodeRule{parseCompoundStmt}, "pass\n");
-  expectParseError(NodeRule{parseCompoundStmt}, "x = 1\n");
-  expectParseError(NodeRule{parseCompoundStmt}, "else: pass\n");
+  expectParseError(parseCompoundStmt, "pass\n");
+  expectParseError(parseCompoundStmt, "x = 1\n");
+  expectParseError(parseCompoundStmt, "else: pass\n");
 }
 
 // Block rule
 // ----------
 
 TEST(ParserBlockRule, SimpleStatementsOnTheSameLine) {
-  expectParse(NodeRule{parseBlock}, "pass\n", "(block pass)", Eof());
-  expectParse(NodeRule{parseBlock}, "pass; break\n", "(block pass break)", Eof());
-  expectParse(NodeRule{parseBlock}, "pass\nx\n", "(block pass)", Id("x"));
+  expectParse(parseBlock, "pass\n", "(block pass)", Eof());
+  expectParse(parseBlock, "pass; break\n", "(block pass break)", Eof());
+  expectParse(parseBlock, "pass\nx\n", "(block pass)", Id("x"));
 }
 
 TEST(ParserBlockRule, CompoundStatementIsNotASameLineBlock) {
-  expectParseError(NodeRule{parseBlock}, "if x: pass\n");
+  expectParseError(parseBlock, "if x: pass\n");
 }
 
 // Statement rule
 // --------------
 
 TEST(ParserStatementRule, SimpleStatements) {
-  expectParse(ListRule{parseStatement}, "pass\n", "[pass]", Eof());
-  expectParse(ListRule{parseStatement}, "pass; x = 1\n", "[pass (assign [x] 1)]", Eof());
-  expectParse(ListRule{parseStatement}, "pass\nbreak\n", "[pass]", Kw(KeywordType::Break));
+  expectParse(parseStatement, "pass\n", "[pass]", Eof());
+  expectParse(parseStatement, "pass; x = 1\n", "[pass (assign [x] 1)]", Eof());
+  expectParse(parseStatement, "pass\nbreak\n", "[pass]", Kw(KeywordType::Break));
 }
 
 TEST(ParserStatementRule, CompoundStatement) {
-  expectParse(ListRule{parseStatement}, "if x: pass\n", "[(if x (block pass) _)]", Eof());
-  expectParse(ListRule{parseStatement}, "if x:\n    pass\nbreak\n", "[(if x (block pass) _)]",
+  expectParse(parseStatement, "if x: pass\n", "[(if x (block pass) [] _)]", Eof());
+  expectParse(parseStatement, "if x:\n    pass\nbreak\n", "[(if x (block pass) [] _)]",
               Kw(KeywordType::Break));
 }
 
 TEST(ParserStatementRule, InvalidStatementsAreAnError) {
-  expectParseError(ListRule{parseStatement}, "else: pass\n");
-  expectParseError(ListRule{parseStatement}, ")\n");
+  expectParseError(parseStatement, "else: pass\n");
+  expectParseError(parseStatement, ")\n");
 }
 
 // =================================================================================================
@@ -1846,7 +1780,7 @@ TEST(ParserFile, DISABLED_BlankLinesAndCommentsBetweenStatements) {
 
 TEST(ParserFile, DISABLED_BlankLinesAndCommentsInsideBlocks) {
   expectStmt("if x:\n    a = 1\n\n    # comment\n    b = 2\n",
-             "(if x (block (assign [a] 1) (assign [b] 2)) _)");
+             "(if x (block (assign [a] 1) (assign [b] 2)) [] _)");
 }
 
 // simple_stmts must end with NEWLINE, and the tokenizer only emits one for an actual '\n'.
@@ -1863,13 +1797,14 @@ TEST(ParserFile, SemicolonsAndNewLinesMix) {
 }
 
 TEST(ParserFile, DeeplyNestedBlocksCloseTogether) {
-  expectFile("if a:\n    while b:\n        for i in range(c):\n            pass\nx = 1\n",
-             {"(if a (block (while b (block (for _ c _ (block pass) _)) _)) _)", "(assign [x] 1)"});
+  expectFile(
+      "if a:\n    while b:\n        for i in range(c):\n            pass\nx = 1\n",
+      {"(if a (block (while b (block (for i _ c _ (block pass) _)) _)) [] _)", "(assign [x] 1)"});
 }
 
 TEST(ParserFile, SiblingCompoundStatements) {
   expectFile("if a:\n    pass\nif b:\n    pass\n",
-             {"(if a (block pass) _)", "(if b (block pass) _)"});
+             {"(if a (block pass) [] _)", "(if b (block pass) [] _)"});
   expectFile("while a: pass\nwhile b: pass\n",
              {"(while a (block pass) _)", "(while b (block pass) _)"});
 }
@@ -1895,15 +1830,17 @@ TEST(ParserFile, CompleteProgram) {
                              "    pass\n"
                              "\n"
                              "while counter > 0: counter -= 1\n";
-  expectFile(Source, {
-                         "(decl counter int 0)",
-                         "(def increment [(param by int 1)] None (block (global counter) "
-                         "(augassign += counter by)))",
-                         "(def is_even [(param n int _)] bool (block (return (== (% n 2) 0))))",
-                         "(for _ 10 _ (block (if (call i) (block (call 2)) (if (> i 5) (block "
-                         "break) (block continue)))) (block pass))",
-                         "(while (> counter 0) (block (augassign -= counter 1)) _)",
-                     });
+  expectFile(
+      Source,
+      {
+          "(decl counter int 0)",
+          "(def increment [(param by int 1)] None (block (global counter) "
+          "(augassign += counter by)))",
+          "(def is_even [(param n int _)] bool (block (return (== (% n 2) 0))))",
+          "(for i _ 10 _ (block (if (call i) (block (call 2)) [(elif (> i 5) (block break))] "
+          "(block continue))) (block pass))",
+          "(while (> counter 0) (block (augassign -= counter 1)) _)",
+      });
 }
 
 TEST(ParserFile, UnexpectedIndentIsAnError) {

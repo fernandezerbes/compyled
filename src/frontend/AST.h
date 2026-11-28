@@ -18,21 +18,21 @@ class ASTNode {
 public:
   virtual ~ASTNode() = default;
 
-  virtual void accept(visitor::Visitor &Visitor) const {};
+  virtual void accept(visitor::Visitor *Visitor) const = 0;
 };
 
 class Stmt : public ASTNode {
 public:
   ~Stmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override {};
+  void accept(visitor::Visitor *Visitor) const override;
 };
 
 class Expr : public Stmt {
 public:
   ~Expr() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override {};
+  void accept(visitor::Visitor *Visitor) const override;
 };
 
 template <typename T> class Value : public Expr {
@@ -44,7 +44,7 @@ public:
   explicit Value(T Value);
   ~Value() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   T get() const;
 };
@@ -56,7 +56,7 @@ public:
   explicit ValueType(const lexer::BaseType Type);
   ~ValueType() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   lexer::BaseType get() const;
 };
@@ -68,7 +68,7 @@ public:
   explicit Identifier(std::string &&Name);
   ~Identifier() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   std::string name() const;
 };
@@ -83,7 +83,7 @@ public:
             std::unique_ptr<Expr> &&Default);
   ~Parameter() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   const Identifier *name() const;
   const ValueType *type() const;
@@ -97,7 +97,7 @@ public:
   explicit Block(std::vector<std::unique_ptr<Stmt>> &&Statements);
   ~Block() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   std::span<const std::unique_ptr<Stmt>> statements() const;
 };
@@ -114,7 +114,7 @@ public:
                       std::unique_ptr<ValueType> &&ReturnType, std::unique_ptr<Block> &&Body);
   ~FunctionDeclaration() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Identifier *name() const;
   std::span<const std::unique_ptr<Parameter>> parameters() const;
@@ -129,7 +129,7 @@ public:
   explicit FunctionCall(std::vector<std::unique_ptr<Expr>> &&Arguments);
   ~FunctionCall() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   std::span<const std::unique_ptr<Expr>> arguments() const;
 };
@@ -144,7 +144,7 @@ public:
                   const lexer::OperatorType Operator);
   ~BinaryOperation() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *lhs() const;
   Expr *rhs() const;
@@ -159,7 +159,7 @@ public:
   UnaryOperation(std::unique_ptr<Expr> &&Rhs, const lexer::OperatorType Operator);
   ~UnaryOperation() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *rhs() const;
   lexer::OperatorType operatorType() const;
@@ -175,7 +175,7 @@ public:
             const lexer::OperatorType Operator);
   ~Augassign() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *lhs() const;
   Expr *rhs() const;
@@ -192,7 +192,7 @@ public:
                   std::unique_ptr<ValueType> &&Type);
   ~TypedAssignment() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *lhs() const;
   Expr *rhs() const;
@@ -207,7 +207,7 @@ public:
   Assignment(std::vector<std::unique_ptr<Expr>> &&Lhss, std::unique_ptr<Expr> &&Rhs);
   ~Assignment() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   std::span<const std::unique_ptr<Expr>> lhss() const;
   Expr *rhs() const;
@@ -223,7 +223,7 @@ public:
          std::unique_ptr<Expr> &&ExprIfFalse);
   ~IfExpr() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *exprIfTrue() const;
   Expr *exprIfFalse() const;
@@ -238,7 +238,7 @@ public:
   ElifStmt(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Block> &&ElifBlock);
   ~ElifStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *condition() const;
   Block *elifBlock() const;
@@ -255,7 +255,7 @@ public:
          std::vector<std::unique_ptr<ElifStmt>> &&ElifStmts, std::unique_ptr<Block> &&ElseBlock);
   ~IfStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *condition() const;
   Block *ifBlock() const;
@@ -277,7 +277,7 @@ public:
           std::unique_ptr<Block> &&MainBlock, std::unique_ptr<Block> &&ElseBlock);
   ~ForStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Identifier *loopVariable() const;
   Expr *start() const;
@@ -297,7 +297,7 @@ public:
             std::unique_ptr<Block> &&ElseBlock);
   ~WhileStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *condition() const;
   Block *block() const;
@@ -311,7 +311,7 @@ public:
   explicit GlobalStmt(std::vector<std::unique_ptr<Identifier>> Names);
   ~GlobalStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   std::span<const std::unique_ptr<Identifier>> names() const;
 };
@@ -320,21 +320,21 @@ class ContinueStmt : public Stmt {
 public:
   ~ContinueStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 };
 
 class BreakStmt : public Stmt {
 public:
   ~BreakStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 };
 
 class PassStmt : public Stmt {
 public:
   ~PassStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 };
 
 class ReturnStmt : public Stmt {
@@ -344,7 +344,7 @@ public:
   explicit ReturnStmt(std::unique_ptr<Expr> &&Expression);
   ~ReturnStmt() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   Expr *expression() const;
 };
@@ -357,7 +357,7 @@ public:
   explicit Program(std::vector<std::unique_ptr<Stmt>> &&Statements);
   ~Program() override = default;
 
-  void accept(visitor::Visitor &Visitor) const override;
+  void accept(visitor::Visitor *Visitor) const override;
 
   std::span<const std::unique_ptr<Stmt>> statements() const;
 };
@@ -366,7 +366,7 @@ namespace visitor {
 
 class Visitor {
 public:
-  virtual ~Visitor() = 0;
+  virtual ~Visitor() = default;
   virtual void visit(const Stmt *Stmt);
   virtual void visit(const Expr *Expr);
   virtual void visit(const Value<types::IntegerType> *Value);

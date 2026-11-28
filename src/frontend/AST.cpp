@@ -4,23 +4,27 @@
 
 namespace compyled::ast {
 
+void Stmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); };
+
+void Expr::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); };
+
 template <typename T> Value<T>::Value(T Value) : Value_(Value) {}
 
-template <typename T> void Value<T>::accept(visitor::Visitor &Visitor) const {
-  Visitor.visit(this);
+template <typename T> void Value<T>::accept(visitor::Visitor *Visitor) const {
+  Visitor->visit(this);
 }
 
 template <typename T> T Value<T>::get() const { return Value_; }
 
 ValueType::ValueType(const lexer::BaseType Type) : Type_(Type) {}
 
-void ValueType::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void ValueType::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 lexer::BaseType ValueType::get() const { return Type_; }
 
 Identifier::Identifier(std::string &&Name) : Name_(std::move(Name)) {}
 
-void Identifier::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void Identifier::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 std::string Identifier::name() const { return Name_; }
 
@@ -28,7 +32,7 @@ Parameter::Parameter(std::unique_ptr<Identifier> &&Name, std::unique_ptr<ValueTy
                      std::unique_ptr<Expr> &&Default)
     : Name_(std::move(Name)), Type_(std::move(Type)), Default_(std::move(Default)) {}
 
-void Parameter::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void Parameter::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 const Identifier *Parameter::name() const { return Name_.get(); }
 
@@ -39,7 +43,7 @@ const Expr *Parameter::defaultValue() const { return Default_.get(); }
 Block::Block(std::vector<std::unique_ptr<Stmt>> &&Statements)
     : Statements_(std::move(Statements)) {}
 
-void Block::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void Block::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 std::span<const std::unique_ptr<Stmt>> Block::statements() const { return Statements_; }
 
@@ -50,7 +54,7 @@ FunctionDeclaration::FunctionDeclaration(std::unique_ptr<Identifier> &&Name,
     : Name_(std::move(Name)), Parameters_(std::move(Parameters)),
       ReturnType_(std::move(ReturnType)), Body_(std::move(Body)) {}
 
-void FunctionDeclaration::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void FunctionDeclaration::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Identifier *FunctionDeclaration::name() const { return Name_.get(); }
 
@@ -65,7 +69,7 @@ Block *FunctionDeclaration::body() const { return Body_.get(); }
 FunctionCall::FunctionCall(std::vector<std::unique_ptr<Expr>> &&Arguments)
     : Arguments_(std::move(Arguments)) {}
 
-void FunctionCall::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void FunctionCall::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 std::span<const std::unique_ptr<Expr>> FunctionCall::arguments() const { return Arguments_; }
 
@@ -73,7 +77,7 @@ BinaryOperation::BinaryOperation(std::unique_ptr<Expr> &&Lhs, std::unique_ptr<Ex
                                  const lexer::OperatorType Operator)
     : Lhs_(std::move(Lhs)), Rhs_(std::move(Rhs)), Operator_(Operator) {}
 
-void BinaryOperation::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void BinaryOperation::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Expr *BinaryOperation::lhs() const { return Lhs_.get(); }
 
@@ -84,7 +88,7 @@ lexer::OperatorType BinaryOperation::operatorType() const { return Operator_; }
 UnaryOperation::UnaryOperation(std::unique_ptr<Expr> &&Rhs, const lexer::OperatorType Operator)
     : Rhs_(std::move(Rhs)), Operator_(Operator) {}
 
-void UnaryOperation::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void UnaryOperation::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Expr *UnaryOperation::rhs() const { return Rhs_.get(); }
 
@@ -94,7 +98,7 @@ Augassign::Augassign(std::unique_ptr<Expr> &&Lhs, std::unique_ptr<Expr> &&Rhs,
                      const lexer::OperatorType Operator)
     : Lhs_(std::move(Lhs)), Rhs_(std::move(Rhs)), Operator_(Operator) {}
 
-void Augassign::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void Augassign::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Expr *Augassign::lhs() const { return Lhs_.get(); }
 
@@ -106,7 +110,7 @@ TypedAssignment::TypedAssignment(std::unique_ptr<Expr> &&Lhs, std::unique_ptr<Ex
                                  std::unique_ptr<ValueType> &&Type)
     : Lhs_(std::move(Lhs)), Rhs_(std::move(Rhs)), Type_(std::move(Type)) {}
 
-void TypedAssignment::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void TypedAssignment::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Expr *TypedAssignment::lhs() const { return Lhs_.get(); }
 
@@ -117,7 +121,7 @@ ValueType *TypedAssignment::type() const { return Type_.get(); }
 Assignment::Assignment(std::vector<std::unique_ptr<Expr>> &&Lhss, std::unique_ptr<Expr> &&Rhs)
     : Lhss_(std::move(Lhss)), Rhs_(std::move(Rhs)) {}
 
-void Assignment::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void Assignment::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 std::span<const std::unique_ptr<Expr>> Assignment::lhss() const { return Lhss_; }
 
@@ -128,7 +132,7 @@ IfExpr::IfExpr(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Expr> &&ExprIf
     : Condition_(std::move(Condition)), ExprIfTrue_(std::move(ExprIfTrue)),
       ExprIfFalse_(std::move(ExprIfFalse)) {}
 
-void IfExpr::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void IfExpr::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Expr *IfExpr::exprIfTrue() const { return ExprIfTrue_.get(); }
 
@@ -139,7 +143,7 @@ Expr *IfExpr::condition() const { return Condition_.get(); }
 ElifStmt::ElifStmt(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Block> &&ElifBlock)
     : Condition_(std::move(Condition)), ElifBlock_(std::move(ElifBlock)) {}
 
-void ElifStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void ElifStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Expr *ElifStmt::condition() const { return Condition_.get(); }
 
@@ -151,7 +155,7 @@ IfStmt::IfStmt(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Block> &&IfBlo
     : Condition_(std::move(Condition)), IfBlock_(std::move(IfBlock)),
       ElifStmts_(std::move(ElifStmts)), ElseBlock_(std::move(ElseBlock)) {}
 
-void IfStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void IfStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Expr *IfStmt::condition() const { return Condition_.get(); }
 
@@ -167,7 +171,7 @@ ForStmt::ForStmt(std::unique_ptr<Identifier> &&LoopVariable, std::unique_ptr<Exp
     : LoopVariable_(std::move(LoopVariable)), Start_(std::move(Start)), Stop_(std::move(Stop)),
       Step_(std::move(Step)), MainBlock_(std::move(MainBlock)), ElseBlock_(std::move(ElseBlock)) {}
 
-void ForStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void ForStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Identifier *ForStmt::loopVariable() const { return LoopVariable_.get(); }
 
@@ -186,7 +190,7 @@ WhileStmt::WhileStmt(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Block> &
     : Condition_(std::move(Condition)), MainBlock_(std::move(MainBlock)),
       ElseBlock_(std::move(ElseBlock)) {}
 
-void WhileStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void WhileStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Expr *WhileStmt::condition() const { return Condition_.get(); }
 
@@ -198,24 +202,24 @@ GlobalStmt::GlobalStmt(std::vector<std::unique_ptr<Identifier>> Names) : Names_(
 
 std::span<const std::unique_ptr<Identifier>> GlobalStmt::names() const { return Names_; }
 
-void GlobalStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void GlobalStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
-void PassStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void PassStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
-void BreakStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void BreakStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
-void ContinueStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void ContinueStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 ReturnStmt::ReturnStmt(std::unique_ptr<Expr> &&Expression) : Expression_(std::move(Expression)) {}
 
 Expr *ReturnStmt::expression() const { return Expression_.get(); }
 
-void ReturnStmt::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void ReturnStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 Program::Program(std::vector<std::unique_ptr<Stmt>> &&Statements)
     : Statements_(std::move(Statements)) {}
 
-void Program::accept(visitor::Visitor &Visitor) const { Visitor.visit(this); }
+void Program::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 std::span<const std::unique_ptr<Stmt>> Program::statements() const { return Statements_; }
 
@@ -241,95 +245,107 @@ void Visitor::visit(const ValueType *ValueType) {}
 void Visitor::visit(const Identifier *Identifier) {}
 
 void Visitor::visit(const Parameter *Parameter) {
-  visit(Parameter->name());
-  visit(Parameter->type());
-  visit(Parameter->defaultValue());
+  Parameter->name()->accept(this);
+  Parameter->type()->accept(this);
+  if (Parameter->defaultValue()) {
+    Parameter->defaultValue()->accept(this);
+  }
 }
 
 void Visitor::visit(const FunctionDeclaration *FunctionDeclaration) {
-  visit(FunctionDeclaration->name());
+  FunctionDeclaration->name()->accept(this);
   for (const auto &Parameter : FunctionDeclaration->parameters()) {
-    visit(Parameter.get());
+    Parameter->accept(this);
   }
-  visit(FunctionDeclaration->returnType());
-  visit(FunctionDeclaration->body());
+  FunctionDeclaration->returnType()->accept(this);
+  FunctionDeclaration->body()->accept(this);
 }
 
 void Visitor::visit(const FunctionCall *FunctionCall) {
   for (const auto &Argument : FunctionCall->arguments()) {
-    visit(Argument.get());
+    Argument->accept(this);
   }
 }
 
 void Visitor::visit(const BinaryOperation *BinaryOperation) {
-  visit(BinaryOperation->lhs());
-  visit(BinaryOperation->rhs());
+  BinaryOperation->lhs()->accept(this);
+  BinaryOperation->rhs()->accept(this);
 }
 
-void Visitor::visit(const UnaryOperation *UnaryOperation) { visit(UnaryOperation->rhs()); }
+void Visitor::visit(const UnaryOperation *UnaryOperation) { UnaryOperation->rhs()->accept(this); }
 
 void Visitor::visit(const Augassign *Augassign) {
-  visit(Augassign->lhs());
-  visit(Augassign->rhs());
+  Augassign->lhs()->accept(this);
+  Augassign->rhs()->accept(this);
 }
 
 void Visitor::visit(const TypedAssignment *TypedAssignment) {
-  visit(TypedAssignment->lhs());
-  visit(TypedAssignment->rhs());
-  visit(TypedAssignment->type());
+  TypedAssignment->lhs()->accept(this);
+  TypedAssignment->rhs()->accept(this);
+  TypedAssignment->type()->accept(this);
 }
 
 void Visitor::visit(const Assignment *Assignment) {
   for (const auto &Lhs : Assignment->lhss()) {
-    visit(Lhs.get());
+    Lhs.get()->accept(this);
   }
-  visit(Assignment->rhs());
+  Assignment->rhs()->accept(this);
 }
 
 void Visitor::visit(const IfExpr *IfExpr) {
-  visit(IfExpr->condition());
-  visit(IfExpr->exprIfTrue());
-  visit(IfExpr->exprIfFalse());
+  IfExpr->condition()->accept(this);
+  IfExpr->exprIfTrue()->accept(this);
+  IfExpr->exprIfFalse()->accept(this);
 }
 
 void Visitor::visit(const Block *Block) {
   for (const auto &Stmt : Block->statements()) {
-    visit(Stmt.get());
+    Stmt.get()->accept(this);
   }
 }
 
 void Visitor::visit(const IfStmt *IfStmt) {
-  visit(IfStmt->condition());
-  visit(IfStmt->ifBlock());
+  IfStmt->condition()->accept(this);
+  IfStmt->ifBlock()->accept(this);
   for (const auto &ElifStmt : IfStmt->elifStmts()) {
-    visit(ElifStmt.get());
+    ElifStmt.get()->accept(this);
   }
-  visit(IfStmt->elseBlock());
+  if (IfStmt->elseBlock()) {
+    IfStmt->elseBlock()->accept(this);
+  }
 }
 
 void Visitor::visit(const ElifStmt *ElifStmt) {
-  visit(ElifStmt->condition());
-  visit(ElifStmt->elifBlock());
+  ElifStmt->condition()->accept(this);
+  ElifStmt->elifBlock()->accept(this);
 }
 
 void Visitor::visit(const ForStmt *ForStmt) {
-  visit(ForStmt->loopVariable());
-  visit(ForStmt->start());
-  visit(ForStmt->stop());
-  visit(ForStmt->step());
-  visit(ForStmt->block());
-  visit(ForStmt->elseBlock());
+  ForStmt->loopVariable()->accept(this);
+  if (ForStmt->start()) {
+    ForStmt->start()->accept(this);
+  }
+  ForStmt->stop()->accept(this);
+  if (ForStmt->step()) {
+    ForStmt->step()->accept(this);
+  }
+  ForStmt->block()->accept(this);
+  if (ForStmt->elseBlock()) {
+    ForStmt->elseBlock()->accept(this);
+  }
 }
 
 void Visitor::visit(const WhileStmt *WhileStmt) {
-  visit(WhileStmt->condition());
-  visit(WhileStmt->block());
-  visit(WhileStmt->elseBlock());
+  WhileStmt->condition()->accept(this);
+  WhileStmt->block()->accept(this);
+  if (WhileStmt->elseBlock()) {
+    WhileStmt->elseBlock()->accept(this);
+  }
 }
 
 void Visitor::visit(const GlobalStmt *GlobalStmt) {
   for (const auto &Name : GlobalStmt->names()) {
-    visit(Name.get());
+    Name.get()->accept(this);
   }
 }
 
@@ -339,11 +355,15 @@ void Visitor::visit(const BreakStmt *BreakStmt) {}
 
 void Visitor::visit(const PassStmt *PassStmt) {}
 
-void Visitor::visit(const ReturnStmt *ReturnStmt) { visit(ReturnStmt->expression()); }
+void Visitor::visit(const ReturnStmt *ReturnStmt) {
+  if (ReturnStmt->expression()) {
+    ReturnStmt->expression()->accept(this);
+  }
+}
 
 void Visitor::visit(const Program *Program) {
   for (const auto &Stmt : Program->statements()) {
-    visit(Stmt.get());
+    Stmt.get()->accept(this);
   }
 }
 

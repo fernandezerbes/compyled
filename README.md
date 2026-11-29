@@ -16,5 +16,5 @@ The goal of this project is to have the simplicity of Python without the runtime
 
 
 
-> [!NOTE] AI usage disclosure
-The source code of `compyled` is fully **human**-generated because one of the goals is to *learn* about compiler construction and LLVM. I've used AI-assisted code generation for unit-tests (everything under [/tests](tests)).
+> [!NOTE]
+> AI usage disclosure: the source code of `compyled` is fully **human**-generated because one of the goals is to *learn* about compiler construction and LLVM. I've used AI-assisted code generation for unit-tests (everything under [/tests](tests)).

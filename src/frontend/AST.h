@@ -101,6 +101,8 @@ public:
   void accept(visitor::Visitor *Visitor) const override;
 
   std::span<const std::unique_ptr<Stmt>> statements() const;
+  bool lacksReturnStmt() const;
+  void addReturnStmt();
 };
 
 class FunctionDeclaration : public Stmt {
@@ -368,6 +370,7 @@ public:
 namespace visitor {
 
 class Visitor {
+protected:
   void visitChild(const ASTNode *Node);
 
 public:

@@ -1,6 +1,7 @@
 #include "AST.h"
 #include "Tokenizer.h"
 #include "Types.h"
+#include <memory>
 
 namespace compyled::ast {
 
@@ -48,6 +49,19 @@ Block::Block(std::vector<std::unique_ptr<Stmt>> &&Statements)
 void Block::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
 std::span<const std::unique_ptr<Stmt>> Block::statements() const { return Statements_; }
+
+bool Block::lacksReturnStmt() const {
+  if (Statements_.empty())
+    return false;
+  auto *LastStmt = Statements_.back().get();
+  return !dynamic_cast<ast::ReturnStmt *>(LastStmt) && !dynamic_cast<ast::PassStmt *>(LastStmt);
+}
+
+void Block::addReturnStmt() {
+  if (lacksReturnStmt()) {
+    Statements_.push_back(std::make_unique<ast::ReturnStmt>(nullptr));
+  }
+}
 
 FunctionDeclaration::FunctionDeclaration(std::unique_ptr<Identifier> &&Name,
                                          std::vector<std::unique_ptr<Parameter>> &&Parameters,

@@ -1615,7 +1615,25 @@ TEST(ParserFunctionDef, BodyWithCompoundStatements) {
 
 TEST(ParserFunctionDef, NestedFunction) {
   expectStmt("def f() -> None:\n    def g() -> None:\n        pass\n    g()\n",
-             "(def f [] None (block (def g [] None (block pass)) (call)))");
+             "(def f [] None (block (def g [] None (block pass)) (call) (return _)))");
+}
+
+// A function body whose last statement is neither 'return' nor 'pass' gets an implicit bare
+// 'return' appended. Only the function's own block is affected, not nested blocks.
+TEST(ParserFunctionDef, ImplicitReturnIsAppended) {
+  expectStmt("def f() -> None: x = 1\n", "(def f [] None (block (assign [x] 1) (return _)))");
+  expectStmt("def f() -> None:\n    global g\n    g += 1\n",
+             "(def f [] None (block (global g) (augassign += g 1) (return _)))");
+  expectStmt("def f(n: int) -> None:\n    while n > 0:\n        n -= 1\n",
+             "(def f [(param n int _)] None (block (while (> n 0) (block (augassign -= n 1)) _) "
+             "(return _)))");
+}
+
+TEST(ParserFunctionDef, NoImplicitReturnAfterReturnOrPass) {
+  expectStmt("def f() -> None:\n    x = 1\n    pass\n",
+             "(def f [] None (block (assign [x] 1) pass))");
+  expectStmt("def f() -> int:\n    x = 1\n    return x\n",
+             "(def f [] int (block (assign [x] 1) (return x)))");
 }
 
 TEST(ParserFunctionDef, StatementAfterTheBody) {
@@ -1835,7 +1853,7 @@ TEST(ParserFile, CompleteProgram) {
       {
           "(decl counter int 0)",
           "(def increment [(param by int 1)] None (block (global counter) "
-          "(augassign += counter by)))",
+          "(augassign += counter by) (return _)))",
           "(def is_even [(param n int _)] bool (block (return (== (% n 2) 0))))",
           "(for i _ 10 _ (block (if (call i) (block (call 2)) [(elif (> i 5) (block break))] "
           "(block continue))) (block pass))",

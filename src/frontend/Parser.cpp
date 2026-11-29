@@ -329,6 +329,10 @@ std::unique_ptr<ast::FunctionDeclaration> parseFunctionDef(lexer::Tokenizer &Tok
     throw error::CompyledException("Expected ':' token", Token.Location);
 
   auto Body = parseBlock(Tokenizer);
+  if (Body->lacksReturnStmt()) {
+    Body->addReturnStmt();
+  }
+
   return std::make_unique<ast::FunctionDeclaration>(std::move(Name), std::move(Parameters),
                                                     std::move(ReturnType), std::move(Body));
 }

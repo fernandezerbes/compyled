@@ -77,11 +77,11 @@ void expectLocation(const Token &T, std::size_t Line, std::size_t Column) {
 // Construction
 // -------------------------------------------------------------------------------------------------
 
-TEST(TokenizerConstruction, AcceptsEmptySource) { EXPECT_NO_THROW(Tokenizer{""}); }
+TEST(TokenizerConstruction, AcceptsEmptySource) { EXPECT_NO_THROW(Tokenizer("source.py", "")); }
 
 TEST(TokenizerConstruction, ThrowsWhenFirstTokenIsInvalid) {
-  EXPECT_THROW(Tokenizer{"$"}, error::CompyledException);
-  EXPECT_THROW(Tokenizer{"?x"}, error::CompyledException);
+  EXPECT_THROW(Tokenizer("source.py", "$"), error::CompyledException);
+  EXPECT_THROW(Tokenizer("source.py", "?x"), error::CompyledException);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -89,19 +89,19 @@ TEST(TokenizerConstruction, ThrowsWhenFirstTokenIsInvalid) {
 // -------------------------------------------------------------------------------------------------
 
 TEST(TokenizerPeekConsume, PeekReturnsFirstTokenAfterConstruction) {
-  Tokenizer T{"x = 1"};
+  Tokenizer T("source.py", "x = 1");
   EXPECT_TRUE(matches(T.peekNextToken(), Id("x"))) << toString(T.peekNextToken());
 }
 
 TEST(TokenizerPeekConsume, PeekDoesNotAdvance) {
-  Tokenizer T{"x = 1"};
+  Tokenizer T("source.py", "x = 1");
   T.peekNextToken();
   T.peekNextToken();
   EXPECT_TRUE(matches(T.peekNextToken(), Id("x"))) << toString(T.peekNextToken());
 }
 
 TEST(TokenizerPeekConsume, ConsumeReturnsPeekedToken) {
-  Tokenizer T{"x = 1"};
+  Tokenizer T("source.py", "x = 1");
   const auto Peeked = T.peekNextToken();
   const auto Consumed = T.consumeNextToken();
   EXPECT_EQ(Peeked.Type, Consumed.Type);
@@ -111,7 +111,7 @@ TEST(TokenizerPeekConsume, ConsumeReturnsPeekedToken) {
 }
 
 TEST(TokenizerPeekConsume, PeekAfterConsumeReturnsFollowingToken) {
-  Tokenizer T{"x = 1"};
+  Tokenizer T("source.py", "x = 1");
   T.consumeNextToken();
   EXPECT_TRUE(matches(T.peekNextToken(), Op(OperatorType::Assign))) << toString(T.peekNextToken());
   T.consumeNextToken();
@@ -119,7 +119,7 @@ TEST(TokenizerPeekConsume, PeekAfterConsumeReturnsFollowingToken) {
 }
 
 TEST(TokenizerPeekConsume, ConsumeWalksThroughAllTokensInOrder) {
-  Tokenizer T{"x = 1"};
+  Tokenizer T("source.py", "x = 1");
   EXPECT_TRUE(matches(T.consumeNextToken(), Id("x")));
   EXPECT_TRUE(matches(T.consumeNextToken(), Op(OperatorType::Assign)));
   EXPECT_TRUE(matches(T.consumeNextToken(), Int(1)));
@@ -127,7 +127,7 @@ TEST(TokenizerPeekConsume, ConsumeWalksThroughAllTokensInOrder) {
 }
 
 TEST(TokenizerPeekConsume, PeekAndConsumeInterleaved) {
-  Tokenizer T{"a + b"};
+  Tokenizer T("source.py", "a + b");
   for (const auto &Want : {Id("a"), Op(OperatorType::Add), Id("b")}) {
     EXPECT_TRUE(matches(T.peekNextToken(), Want)) << toString(T.peekNextToken());
     EXPECT_TRUE(matches(T.consumeNextToken(), Want));
@@ -142,37 +142,37 @@ TEST(TokenizerPeekConsume, PeekAndConsumeInterleaved) {
 TEST(TokenizerEof, EmptySourceYieldsOnlyEof) { expectTokens("", {Eof()}); }
 
 TEST(TokenizerEof, PeekOnEmptySourceIsEof) {
-  Tokenizer T{""};
+  Tokenizer T("source.py", "");
   EXPECT_EQ(T.peekNextToken().Type, TokenType::Eof);
 }
 
 TEST(TokenizerEof, PeekAtEofIsStable) {
-  Tokenizer T{""};
+  Tokenizer T("source.py", "");
   for (int I = 0; I < 3; ++I) {
     EXPECT_EQ(T.peekNextToken().Type, TokenType::Eof);
   }
 }
 
 TEST(TokenizerEof, ConsumingEofReturnsEof) {
-  Tokenizer T{""};
+  Tokenizer T("source.py", "");
   EXPECT_EQ(T.consumeNextToken().Type, TokenType::Eof);
 }
 
 TEST(TokenizerEof, EofFollowsLastToken) {
-  Tokenizer T{"x"};
+  Tokenizer T("source.py", "x");
   EXPECT_TRUE(matches(T.consumeNextToken(), Id("x")));
   EXPECT_EQ(T.consumeNextToken().Type, TokenType::Eof);
 }
 
 TEST(TokenizerEof, EofFollowsFinalNewLine) {
-  Tokenizer T{"x\n"};
+  Tokenizer T("source.py", "x\n");
   EXPECT_TRUE(matches(T.consumeNextToken(), Id("x")));
   EXPECT_TRUE(matches(T.consumeNextToken(), NL()));
   EXPECT_EQ(T.consumeNextToken().Type, TokenType::Eof);
 }
 
 TEST(TokenizerEof, EofFollowsClosingDedents) {
-  Tokenizer T{"if a:\n    b\n"};
+  Tokenizer T("source.py", "if a:\n    b\n");
   std::vector<Token> Tokens;
   for (auto Tok = T.consumeNextToken(); Tok.Type != TokenType::Eof && Tokens.size() < MAX_TOKENS;
        Tok = T.consumeNextToken()) {

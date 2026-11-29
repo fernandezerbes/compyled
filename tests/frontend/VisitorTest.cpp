@@ -420,25 +420,29 @@ TEST(VisitorProgram, EmptyProgram) {
 }
 
 TEST(VisitorProgram, VisitsStatementsInOrder) {
-  Program Tree{list<Stmt>(
-      std::make_unique<Assignment>(list<Expr>(id("x")), integer(1)),
-      std::make_unique<WhileStmt>(
-          binop(id("x"), integer(10), OperatorType::Less),
-          block(std::make_unique<Augassign>(id("x"), integer(1), OperatorType::UnaryAdd)),
-          nullptr))};
+  Program Tree{
+      "source.py",
+      list<Stmt>(std::make_unique<Assignment>(list<Expr>(id("x")), integer(1)),
+                 std::make_unique<WhileStmt>(binop(id("x"), integer(10), OperatorType::Less),
+                                             block(std::make_unique<Augassign>(
+                                                 id("x"), integer(1), OperatorType::UnaryAdd)),
+                                             nullptr))};
   EXPECT_EQ(record(Tree),
             (std::vector<std::string>{"program", "assign", "id:x", "int:1", "while", "binop",
                                       "id:x", "int:10", "block", "augassign", "id:x", "int:1"}));
 }
 
 TEST(VisitorProgram, DefaultVisitorWalksAProgramWithMissingOptionalChildren) {
-  Program Tree{list<Stmt>(
-      std::make_unique<FunctionDeclaration>(
-          id("f"), list<Parameter>(std::make_unique<Parameter>(id("a"), type(), nullptr)), type(),
-          block(std::make_unique<ReturnStmt>(nullptr))),
-      std::make_unique<IfStmt>(id("c"), block(pass()), list<ElifStmt>(), nullptr),
-      std::make_unique<WhileStmt>(id("c"), block(pass()), nullptr),
-      std::make_unique<ForStmt>(id("i"), integer(0), integer(1), nullptr, block(pass()), nullptr))};
+  Program Tree{
+      "source.py",
+      list<Stmt>(std::make_unique<FunctionDeclaration>(
+                     id("f"),
+                     list<Parameter>(std::make_unique<Parameter>(id("a"), type(), nullptr)), type(),
+                     block(std::make_unique<ReturnStmt>(nullptr))),
+                 std::make_unique<IfStmt>(id("c"), block(pass()), list<ElifStmt>(), nullptr),
+                 std::make_unique<WhileStmt>(id("c"), block(pass()), nullptr),
+                 std::make_unique<ForStmt>(id("i"), integer(0), integer(1), nullptr, block(pass()),
+                                           nullptr))};
   DefaultVisitor V;
   Tree.accept(&V);
   SUCCEED();

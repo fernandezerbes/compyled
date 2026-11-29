@@ -218,10 +218,13 @@ Expr *ReturnStmt::expression() const { return Expression_.get(); }
 
 void ReturnStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
-Program::Program(std::vector<std::unique_ptr<Stmt>> &&Statements)
-    : Statements_(std::move(Statements)) {}
+Program::Program(const std::string_view SourceFileName,
+                 std::vector<std::unique_ptr<Stmt>> &&Statements)
+    : SourceFileName_(SourceFileName), Statements_(std::move(Statements)) {}
 
 void Program::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
+
+const std::string_view Program::sourceFileName() const { return SourceFileName_; }
 
 std::span<const std::unique_ptr<Stmt>> Program::statements() const { return Statements_; }
 

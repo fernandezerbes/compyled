@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 namespace compyled::ast {
 
@@ -350,15 +351,17 @@ public:
 };
 
 class Program : public ASTNode {
+  std::string SourceFileName_;
   std::vector<std::unique_ptr<Stmt>> Statements_;
 
 public:
   Program() = default;
-  explicit Program(std::vector<std::unique_ptr<Stmt>> &&Statements);
+  Program(const std::string_view SourceFileName, std::vector<std::unique_ptr<Stmt>> &&Statements);
   ~Program() override = default;
 
   void accept(visitor::Visitor *Visitor) const override;
 
+  const std::string_view sourceFileName() const;
   std::span<const std::unique_ptr<Stmt>> statements() const;
 };
 

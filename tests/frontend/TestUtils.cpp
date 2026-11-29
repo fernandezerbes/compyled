@@ -85,7 +85,7 @@ std::string toString(const Token &T) {
 }
 
 std::vector<Token> tokenize(std::string Source) {
-  Tokenizer T(std::move(Source));
+  Tokenizer T("source.py", std::move(Source));
   std::vector<Token> Tokens;
   while (Tokens.size() < MAX_TOKENS) {
     Tokens.push_back(T.consumeNextToken());

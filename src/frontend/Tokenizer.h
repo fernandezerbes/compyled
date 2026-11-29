@@ -139,6 +139,7 @@ struct Token {
 };
 
 class Tokenizer {
+  std::string SourceFileName_{};
   std::string Source_{};
   std::size_t CurrPos_{};
   std::stack<std::size_t> IndentStack_{};
@@ -152,13 +153,15 @@ class Tokenizer {
 
 public:
   // Constructors throw if the Source have no valid tokens.
-  explicit Tokenizer(std::string &&Source);
+  Tokenizer(const std::string_view SourceFileName, std::string &&Source);
 
   // Get the value of the next token without advancing the current position.
   Token peekNextToken() const noexcept;
 
   // Return the value of the next token and then consume it.
   [[maybe_unused]] Token consumeNextToken();
+
+  const std::string_view sourceFileName() const;
 };
 
 namespace detail {

@@ -67,7 +67,8 @@ static const std::unordered_map<std::string_view, KeywordType> STRING_TO_KEYWORD
 
 } // namespace
 
-Tokenizer::Tokenizer(std::string &&Source) : Source_(std::move(Source)), IndentStack_{{0}} {
+Tokenizer::Tokenizer(const std::string_view SourceFileName, std::string &&Source)
+    : SourceFileName_(SourceFileName), Source_(std::move(Source)), IndentStack_{{0}} {
   consumeNextToken();
 }
 
@@ -246,6 +247,8 @@ Token Tokenizer::updateNextToken(Token &&NewToken) noexcept {
   NextToken_ = std::move(NewToken);
   return PrevToken;
 }
+
+const std::string_view Tokenizer::sourceFileName() const { return SourceFileName_; }
 
 namespace detail {
 

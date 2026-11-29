@@ -307,7 +307,7 @@ void expectParse(Rule Parse, const std::string &Source, std::string_view Want,
                  const Expected &Next) {
   SCOPED_TRACE("source: \"" + Source + "\"");
   try {
-    Tokenizer T{std::string(Source)};
+    Tokenizer T("source.py", std::string(Source));
     const auto Result = Parse(T);
     EXPECT_EQ(dump(Result), Want);
     const auto Got = T.peekNextToken();
@@ -323,7 +323,7 @@ template <typename Rule> void expectParseError(Rule Parse, const std::string &So
   SCOPED_TRACE("source: \"" + Source + "\"");
   EXPECT_THROW(
       {
-        Tokenizer T{std::string(Source)};
+        Tokenizer T("source.py", std::string(Source));
         Parse(T);
       },
       error::CompyledException);
@@ -348,7 +348,7 @@ void expectFileError(const std::string &Source) { expectParseError(parseFile, So
 
 // Returns the first token of `Source`.
 Token firstToken(const std::string &Source) {
-  return Tokenizer{std::string(Source)}.peekNextToken();
+  return Tokenizer("source.py", std::string(Source)).peekNextToken();
 }
 
 } // namespace
@@ -1764,7 +1764,7 @@ TEST(ParserFile, DISABLED_EmptyFileWithComments) {
 }
 
 TEST(ParserFile, ReturnsAProgram) {
-  Tokenizer T{"x = 1\n"};
+  Tokenizer T("source.py", "x = 1\n");
   const auto Result = parseFile(T);
   EXPECT_NE(dynamic_cast<const ast::Program *>(Result.get()), nullptr) << dump(Result);
 }

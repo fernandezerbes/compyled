@@ -66,7 +66,7 @@ std::unique_ptr<ast::Program> parseFile(lexer::Tokenizer &Tokenizer) {
     Token = Tokenizer.peekNextToken();
   }
 
-  return std::make_unique<ast::Program>(std::move(Stmts));
+  return std::make_unique<ast::Program>(Tokenizer.sourceFileName(), std::move(Stmts));
 }
 
 std::vector<std::unique_ptr<ast::Stmt>> parseStatement(lexer::Tokenizer &Tokenizer) {

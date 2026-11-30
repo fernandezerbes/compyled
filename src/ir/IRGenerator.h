@@ -6,15 +6,23 @@
 #include <llvm/ADT/StringRef.h>
 #include <llvm/IR/Attributes.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/Use.h>
 #include <llvm/IR/Value.h>
 #include <ostream>
+#include <unordered_map>
 
 namespace compyled::ir {
 
 class IRGenerator : public ast::visitor::Visitor {
-  using SymbolTableTy = llvm::ScopedHashTable<llvm::StringRef, ast::ASTNode *>;
+  struct Symbol {
+    ast::ASTNode *Node;
+    llvm::Value *Value;
+  };
+
+  using SymbolTableTy = llvm::ScopedHashTable<llvm::StringRef, Symbol>;
   using ScopeTy = SymbolTableTy::ScopeTy;
 
   const ast::Program *Program_;
@@ -23,9 +31,11 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::LLVMContext Context_;
   llvm::Module Module_;
   llvm::IRBuilder<> IRBuilder_;
-  std::stack<llvm::Value *> Values_;
+  std::unordered_map<std::string, llvm::Value *> ST_;
+  llvm::Value *LastValue_;
 
   llvm::Type *astToIrType(const lexer::BaseType Type);
+  llvm::Value *evaluate(const ast::Expr *Expr);
 
 public:
   explicit IRGenerator(const ast::Program *Program);
@@ -38,7 +48,7 @@ public:
   void visit(const ast::Value<types::FloatType> *Value) override;
   void visit(const ast::Value<types::BooleanType> *Value) override;
   // void visit(const ast::ValueType *ValueType) override;
-  // void visit(const ast::Identifier *Identifier) override;
+  void visit(const ast::Identifier *Identifier) override;
   // void visit(const ast::Parameter *Parameter) override;
   void visit(const ast::FunctionDeclaration *FunctionDeclaration) override;
   // void visit(const ast::FunctionCall *FunctionCall) override;
@@ -46,7 +56,7 @@ public:
   // void visit(const ast::UnaryOperation *UnaryOperation) override;
   // void visit(const ast::Augassign *Augassign) override;
   // void visit(const ast::TypedAssignment *TypedAssignment) override;
-  // void visit(const ast::Assignment *Assignment) override;
+  void visit(const ast::Assignment *Assignment) override;
   // void visit(const ast::IfExpr *IfExpr) override;
   // void visit(const ast::Block *Block) override;
   // void visit(const ast::IfStmt *IfStmt) override;

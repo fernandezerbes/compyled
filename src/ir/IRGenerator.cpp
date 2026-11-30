@@ -10,9 +10,11 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Type.h>
+#include <llvm/IR/Value.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Support/raw_os_ostream.h>
 #include <llvm/Support/raw_ostream.h>
@@ -37,7 +39,7 @@ using namespace ast;
 IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), GlobalScope_(SymbolTable_), Context_(),
       Module_(detail::sourceToModuleName(Program->sourceFileName()), Context_),
-      IRBuilder_(Context_), Values_() {
+      IRBuilder_(Context_), ST_(), LastValue_() {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -49,21 +51,21 @@ void IRGenerator::printIR(std::ostream &OStream) const {
 }
 
 void IRGenerator::visit(const Value<types::IntegerType> *Value) {
-  Values_.push(IRBuilder_.getInt64(Value->get()));
+  LastValue_ = IRBuilder_.getInt64(Value->get());
 }
 
 void IRGenerator::visit(const Value<types::FloatType> *Value) {
   auto *FPType = llvm::Type::getDoubleTy(Context_);
-  Values_.push(llvm::ConstantFP::get(FPType, Value->get()));
+  LastValue_ = llvm::ConstantFP::get(FPType, Value->get());
 }
 
 void IRGenerator::visit(const Value<types::BooleanType> *Value) {
-  Values_.push(IRBuilder_.getInt1(Value->get()));
+  LastValue_ = IRBuilder_.getInt1(Value->get());
 }
 
 // void IRGenerator::visit(const ValueType *ValueType) {}
 
-// void IRGenerator::visit(const Identifier *Identifier) {}
+void IRGenerator::visit(const Identifier *Identifier) { LastValue_ = ST_.at(Identifier->name()); }
 
 // void IRGenerator::visit(const Parameter *Parameter) {}
 
@@ -87,8 +89,13 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
   IRBuilder_.SetInsertPoint(EntryBB);
 
   for (const auto &[index, Parameter] : FunctionDeclaration->parameters() | std::views::enumerate) {
-    Function->getArg(index)->setName(Parameter->name()->name());
-    IRBuilder_.CreateAlloca(ParamTypes[index], /*ArraySize=*/nullptr, Parameter->name()->name());
+    auto *Argument = Function->getArg(index);
+    const auto &ParameterName = Parameter->name()->name();
+    Argument->setName(ParameterName);
+    auto *AllocInst =
+        IRBuilder_.CreateAlloca(ParamTypes[index], /*ArraySize=*/nullptr, ParameterName);
+    ST_.emplace(ParameterName, AllocInst);
+    IRBuilder_.CreateStore(Argument, AllocInst);
   }
 
   visitChild(FunctionDeclaration->body());
@@ -102,13 +109,10 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
 // void IRGenerator::visit(const FunctionCall *FunctionCall) {}
 
 void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
-  visitChild(BinaryOperation->lhs());
   visitChild(BinaryOperation->rhs());
-  auto RhsValue = Values_.top();
-  Values_.pop();
-  auto LhsValue = Values_.top();
-  Values_.pop();
-  IRBuilder_.CreateAdd(LhsValue, RhsValue);
+  auto *RhsValue = evaluate(BinaryOperation->lhs());
+  auto *LhsValue = evaluate(BinaryOperation->rhs());
+  LastValue_ = IRBuilder_.CreateAdd(LhsValue, RhsValue);
 }
 
 // void IRGenerator::visit(const UnaryOperation *UnaryOperation) {}
@@ -117,7 +121,13 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
 
 // void IRGenerator::visit(const TypedAssignment *TypedAssignment) {}
 
-// void IRGenerator::visit(const Assignment *Assignment) {}
+void IRGenerator::visit(const Assignment *Assignment) {
+  auto *RhsValue = evaluate(Assignment->rhs());
+  for (const auto &Lhs : Assignment->lhss()) {
+    auto *LhsValue = evaluate(Lhs.get());
+    IRBuilder_.CreateStore(RhsValue, LhsValue);
+  }
+}
 
 // void IRGenerator::visit(const IfExpr *IfExpr) {}
 
@@ -146,8 +156,13 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
 
 void IRGenerator::visit(const ReturnStmt *ReturnStmt) {
   if (ReturnStmt->expression()) {
-    visitChild(ReturnStmt->expression());
-    // IRBuilder_.GetInsertPoint().valu
+    auto *ReturnValue = evaluate(ReturnStmt->expression());
+    // Important: the load type must be the type of the allocated value.
+    // ReturnValue->getType() returns the value of the pointer to the allocation.
+    // TODO: Return value is not always an allocation!
+    auto *LoadedValue = IRBuilder_.CreateLoad(
+        static_cast<llvm::AllocaInst *>(ReturnValue)->getAllocatedType(), ReturnValue);
+    IRBuilder_.CreateRet(LoadedValue);
   } else {
     IRBuilder_.CreateRetVoid();
   }
@@ -170,6 +185,12 @@ llvm::Type *IRGenerator::astToIrType(const lexer::BaseType Type) {
   }
 
   std::unreachable();
+}
+
+llvm::Value *IRGenerator::evaluate(const ast::Expr *Expr) {
+  LastValue_ = nullptr;
+  visitChild(Expr);
+  return LastValue_;
 }
 
 } // namespace compyled::ir

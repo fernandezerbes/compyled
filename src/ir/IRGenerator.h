@@ -17,12 +17,12 @@
 namespace compyled::ir {
 
 class IRGenerator : public ast::visitor::Visitor {
-  struct Symbol {
-    ast::ASTNode *Node;
+  struct NodeAndValue {
+    const ast::ASTNode *Node;
     llvm::Value *Value;
   };
 
-  using SymbolTableTy = llvm::ScopedHashTable<llvm::StringRef, Symbol>;
+  using SymbolTableTy = llvm::ScopedHashTable<llvm::StringRef, NodeAndValue>;
   using ScopeTy = SymbolTableTy::ScopeTy;
 
   const ast::Program *Program_;
@@ -31,11 +31,11 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::LLVMContext Context_;
   llvm::Module Module_;
   llvm::IRBuilder<> IRBuilder_;
-  std::unordered_map<std::string, llvm::Value *> ST_;
-  llvm::Value *LastValue_;
+  std::unordered_map<std::string, NodeAndValue> ST_;
+  NodeAndValue LastValue_;
 
   llvm::Type *astToIrType(const lexer::BaseType Type);
-  llvm::Value *evaluate(const ast::Expr *Expr);
+  NodeAndValue evaluate(const ast::Expr *Expr);
 
 public:
   explicit IRGenerator(const ast::Program *Program);

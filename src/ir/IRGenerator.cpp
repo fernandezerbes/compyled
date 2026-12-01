@@ -51,16 +51,16 @@ void IRGenerator::printIR(std::ostream &OStream) const {
 }
 
 void IRGenerator::visit(const Value<types::IntegerType> *Value) {
-  LastValue_ = IRBuilder_.getInt64(Value->get());
+  LastValue_ = {.Node = Value, .Value = IRBuilder_.getInt64(Value->get())};
 }
 
 void IRGenerator::visit(const Value<types::FloatType> *Value) {
   auto *FPType = llvm::Type::getDoubleTy(Context_);
-  LastValue_ = llvm::ConstantFP::get(FPType, Value->get());
+  LastValue_ = {.Node = Value, .Value = llvm::ConstantFP::get(FPType, Value->get())};
 }
 
 void IRGenerator::visit(const Value<types::BooleanType> *Value) {
-  LastValue_ = IRBuilder_.getInt1(Value->get());
+  LastValue_ = {.Node = Value, .Value = IRBuilder_.getInt1(Value->get())};
 }
 
 // void IRGenerator::visit(const ValueType *ValueType) {}
@@ -94,7 +94,7 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
     Argument->setName(ParameterName);
     auto *AllocInst =
         IRBuilder_.CreateAlloca(ParamTypes[index], /*ArraySize=*/nullptr, ParameterName);
-    ST_.emplace(ParameterName, AllocInst);
+    ST_.emplace(ParameterName, NodeAndValue{.Node = Parameter.get(), .Value = AllocInst});
     IRBuilder_.CreateStore(Argument, AllocInst);
   }
 
@@ -110,9 +110,9 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
 
 void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
   visitChild(BinaryOperation->rhs());
-  auto *RhsValue = evaluate(BinaryOperation->lhs());
-  auto *LhsValue = evaluate(BinaryOperation->rhs());
-  LastValue_ = IRBuilder_.CreateAdd(LhsValue, RhsValue);
+  auto [RhsNode, RhsValue] = evaluate(BinaryOperation->lhs());
+  auto [LhsNode, LhsValue] = evaluate(BinaryOperation->rhs());
+  LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateAdd(LhsValue, RhsValue)};
 }
 
 // void IRGenerator::visit(const UnaryOperation *UnaryOperation) {}
@@ -122,9 +122,9 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
 // void IRGenerator::visit(const TypedAssignment *TypedAssignment) {}
 
 void IRGenerator::visit(const Assignment *Assignment) {
-  auto *RhsValue = evaluate(Assignment->rhs());
+  auto [RhsNode, RhsValue] = evaluate(Assignment->rhs());
   for (const auto &Lhs : Assignment->lhss()) {
-    auto *LhsValue = evaluate(Lhs.get());
+    auto [LhsNode, LhsValue] = evaluate(Lhs.get());
     IRBuilder_.CreateStore(RhsValue, LhsValue);
   }
 }
@@ -156,12 +156,12 @@ void IRGenerator::visit(const Assignment *Assignment) {
 
 void IRGenerator::visit(const ReturnStmt *ReturnStmt) {
   if (ReturnStmt->expression()) {
-    auto *ReturnValue = evaluate(ReturnStmt->expression());
+    auto [ExprNode, ExprValue] = evaluate(ReturnStmt->expression());
     // Important: the load type must be the type of the allocated value.
     // ReturnValue->getType() returns the value of the pointer to the allocation.
     // TODO: Return value is not always an allocation!
     auto *LoadedValue = IRBuilder_.CreateLoad(
-        static_cast<llvm::AllocaInst *>(ReturnValue)->getAllocatedType(), ReturnValue);
+        static_cast<llvm::AllocaInst *>(ExprValue)->getAllocatedType(), ExprValue);
     IRBuilder_.CreateRet(LoadedValue);
   } else {
     IRBuilder_.CreateRetVoid();
@@ -187,8 +187,8 @@ llvm::Type *IRGenerator::astToIrType(const lexer::BaseType Type) {
   std::unreachable();
 }
 
-llvm::Value *IRGenerator::evaluate(const ast::Expr *Expr) {
-  LastValue_ = nullptr;
+IRGenerator::NodeAndValue IRGenerator::evaluate(const ast::Expr *Expr) {
+  LastValue_ = {};
   visitChild(Expr);
   return LastValue_;
 }

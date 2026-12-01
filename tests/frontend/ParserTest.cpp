@@ -66,29 +66,29 @@ namespace {
 
 std::string symbol(OperatorType Op) {
   switch (Op) {
-  case OperatorType::UnaryAdd:
+  case OperatorType::AugassignAdd:
     return "+=";
-  case OperatorType::UnarySubtract:
+  case OperatorType::AugassignSubtract:
     return "-=";
-  case OperatorType::UnaryMultiply:
+  case OperatorType::AugassignMultiply:
     return "*=";
-  case OperatorType::UnaryExponentiate:
+  case OperatorType::AugassignExponentiate:
     return "**=";
-  case OperatorType::UnaryFloatDivide:
+  case OperatorType::AugassignFloatDivide:
     return "/=";
-  case OperatorType::UnaryIntegerDivide:
+  case OperatorType::AugassignIntegerDivide:
     return "//=";
-  case OperatorType::UnaryModulo:
+  case OperatorType::AugassignModulo:
     return "%=";
-  case OperatorType::UnaryBitwiseAnd:
+  case OperatorType::AugassignBitwiseAnd:
     return "&=";
-  case OperatorType::UnaryBitwiseOr:
+  case OperatorType::AugassignBitwiseOr:
     return "|=";
-  case OperatorType::UnaryBitwiseXor:
+  case OperatorType::AugassignBitwiseXor:
     return "^=";
-  case OperatorType::UnaryLeftShift:
+  case OperatorType::AugassignLeftShift:
     return "<<=";
-  case OperatorType::UnaryRightShift:
+  case OperatorType::AugassignRightShift:
     return ">>=";
   case OperatorType::BitwiseAnd:
     return "&";
@@ -387,7 +387,7 @@ TEST(ParserTokenPredicates, IsOperatorMatchesTheOperatorType) {
   EXPECT_TRUE(isOperator(firstToken("**"), OperatorType::Exponentiate));
   EXPECT_TRUE(isOperator(firstToken("=="), OperatorType::Equal));
   EXPECT_TRUE(isOperator(firstToken("="), OperatorType::Assign));
-  EXPECT_TRUE(isOperator(firstToken("+="), OperatorType::UnaryAdd));
+  EXPECT_TRUE(isOperator(firstToken("+="), OperatorType::AugassignAdd));
   EXPECT_TRUE(isOperator(firstToken("not"), OperatorType::LogicalNot));
   EXPECT_TRUE(isOperator(firstToken("and"), OperatorType::LogicalAnd));
   EXPECT_TRUE(isOperator(firstToken("or"), OperatorType::LogicalOr));
@@ -400,11 +400,11 @@ TEST(ParserTokenPredicates, IsOperatorRejectsOtherOperators) {
 }
 
 TEST(ParserTokenPredicates, IsOperatorRejectsOtherTokenTypes) {
-  EXPECT_FALSE(isOperator(firstToken("x"), OperatorType::UnaryAdd));
-  EXPECT_FALSE(isOperator(firstToken("("), OperatorType::UnaryAdd));
-  EXPECT_FALSE(isOperator(firstToken("False"), OperatorType::UnaryAdd));
-  EXPECT_FALSE(isOperator(firstToken("1"), OperatorType::UnaryAdd));
-  EXPECT_FALSE(isOperator(firstToken(""), OperatorType::UnaryAdd));
+  EXPECT_FALSE(isOperator(firstToken("x"), OperatorType::AugassignAdd));
+  EXPECT_FALSE(isOperator(firstToken("("), OperatorType::AugassignAdd));
+  EXPECT_FALSE(isOperator(firstToken("False"), OperatorType::AugassignAdd));
+  EXPECT_FALSE(isOperator(firstToken("1"), OperatorType::AugassignAdd));
+  EXPECT_FALSE(isOperator(firstToken(""), OperatorType::AugassignAdd));
 }
 
 TEST(ParserTokenPredicates, IsKeywordMatchesTheKeywordType) {
@@ -819,7 +819,7 @@ TEST(ParserCalls, KeywordArgumentsAreNotSupported) { expectExprError("f(a=1)"); 
 TEST(ParserExpressionEnd, StopsBeforeTokensThatCannotContinueTheExpression) {
   expectParse(parseExpression, "a b", "a", Id("b"));
   expectParse(parseExpression, "a + b = c", "(+ a b)", Op(OperatorType::Assign));
-  expectParse(parseExpression, "a += 1", "a", Op(OperatorType::UnaryAdd));
+  expectParse(parseExpression, "a += 1", "a", Op(OperatorType::AugassignAdd));
   expectParse(parseExpression, "a, b", "a", Delim(DelimiterType::Comma));
   expectParse(parseExpression, "a: int", "a", Delim(DelimiterType::Colon));
   expectParse(parseExpression, "a)", "a", Delim(DelimiterType::RightParenthesis));

@@ -539,18 +539,18 @@ INSTANTIATE_TEST_SUITE_P(
         SymbolCase{"!=", Op(OperatorType::NotEqual), "NotEqual"},
         // Assignment operators
         SymbolCase{"=", Op(OperatorType::Assign), "Assign"},
-        SymbolCase{"+=", Op(OperatorType::UnaryAdd), "AddAssign"},
-        SymbolCase{"-=", Op(OperatorType::UnarySubtract), "SubtractAssign"},
-        SymbolCase{"*=", Op(OperatorType::UnaryMultiply), "MultiplyAssign"},
-        SymbolCase{"**=", Op(OperatorType::UnaryExponentiate), "ExponentiateAssign"},
-        SymbolCase{"/=", Op(OperatorType::UnaryFloatDivide), "FloatDivideAssign"},
-        SymbolCase{"//=", Op(OperatorType::UnaryIntegerDivide), "IntegerDivideAssign"},
-        SymbolCase{"%=", Op(OperatorType::UnaryModulo), "ModuloAssign"},
-        SymbolCase{"&=", Op(OperatorType::UnaryBitwiseAnd), "BitwiseAndAssign"},
-        SymbolCase{"|=", Op(OperatorType::UnaryBitwiseOr), "BitwiseOrAssign"},
-        SymbolCase{"^=", Op(OperatorType::UnaryBitwiseXor), "BitwiseXorAssign"},
-        SymbolCase{"<<=", Op(OperatorType::UnaryLeftShift), "LeftShiftAssign"},
-        SymbolCase{">>=", Op(OperatorType::UnaryRightShift), "RightShiftAssign"},
+        SymbolCase{"+=", Op(OperatorType::AugassignAdd), "AddAssign"},
+        SymbolCase{"-=", Op(OperatorType::AugassignSubtract), "SubtractAssign"},
+        SymbolCase{"*=", Op(OperatorType::AugassignMultiply), "MultiplyAssign"},
+        SymbolCase{"**=", Op(OperatorType::AugassignExponentiate), "ExponentiateAssign"},
+        SymbolCase{"/=", Op(OperatorType::AugassignFloatDivide), "FloatDivideAssign"},
+        SymbolCase{"//=", Op(OperatorType::AugassignIntegerDivide), "IntegerDivideAssign"},
+        SymbolCase{"%=", Op(OperatorType::AugassignModulo), "ModuloAssign"},
+        SymbolCase{"&=", Op(OperatorType::AugassignBitwiseAnd), "BitwiseAndAssign"},
+        SymbolCase{"|=", Op(OperatorType::AugassignBitwiseOr), "BitwiseOrAssign"},
+        SymbolCase{"^=", Op(OperatorType::AugassignBitwiseXor), "BitwiseXorAssign"},
+        SymbolCase{"<<=", Op(OperatorType::AugassignLeftShift), "LeftShiftAssign"},
+        SymbolCase{">>=", Op(OperatorType::AugassignRightShift), "RightShiftAssign"},
         // Delimiters
         SymbolCase{"(", Delim(DelimiterType::LeftParenthesis), "LeftParenthesis"},
         SymbolCase{")", Delim(DelimiterType::RightParenthesis), "RightParenthesis"},
@@ -568,10 +568,10 @@ INSTANTIATE_TEST_SUITE_P(
 TEST(TokenizerSymbols, LongestSymbolWins) {
   expectTokens("a**b", {Id("a"), Op(OperatorType::Exponentiate), Id("b"), Eof()});
   expectTokens("a//b", {Id("a"), Op(OperatorType::IntegerDivide), Id("b"), Eof()});
-  expectTokens("a**=b", {Id("a"), Op(OperatorType::UnaryExponentiate), Id("b"), Eof()});
-  expectTokens("a//=b", {Id("a"), Op(OperatorType::UnaryIntegerDivide), Id("b"), Eof()});
-  expectTokens("a<<=b", {Id("a"), Op(OperatorType::UnaryLeftShift), Id("b"), Eof()});
-  expectTokens("a>>=b", {Id("a"), Op(OperatorType::UnaryRightShift), Id("b"), Eof()});
+  expectTokens("a**=b", {Id("a"), Op(OperatorType::AugassignExponentiate), Id("b"), Eof()});
+  expectTokens("a//=b", {Id("a"), Op(OperatorType::AugassignIntegerDivide), Id("b"), Eof()});
+  expectTokens("a<<=b", {Id("a"), Op(OperatorType::AugassignLeftShift), Id("b"), Eof()});
+  expectTokens("a>>=b", {Id("a"), Op(OperatorType::AugassignRightShift), Id("b"), Eof()});
   expectTokens("a->b", {Id("a"), Delim(DelimiterType::Arrow), Id("b"), Eof()});
 }
 
@@ -1021,8 +1021,9 @@ TEST(TokenizerPrograms, Assignments) {
   expectTokens("x = 5\n", {Id("x"), Op(OperatorType::Assign), Int(5), NL(), Eof()});
   expectTokens("a = b = 0\n", {Id("a"), Op(OperatorType::Assign), Id("b"), Op(OperatorType::Assign),
                                Int(0), NL(), Eof()});
-  expectTokens("count += 1\n", {Id("count"), Op(OperatorType::UnaryAdd), Int(1), NL(), Eof()});
-  expectTokens("mask <<= 2\n", {Id("mask"), Op(OperatorType::UnaryLeftShift), Int(2), NL(), Eof()});
+  expectTokens("count += 1\n", {Id("count"), Op(OperatorType::AugassignAdd), Int(1), NL(), Eof()});
+  expectTokens("mask <<= 2\n",
+               {Id("mask"), Op(OperatorType::AugassignLeftShift), Int(2), NL(), Eof()});
 }
 
 TEST(TokenizerPrograms, ArithmeticExpression) {
@@ -1231,7 +1232,7 @@ TEST(TokenizerPrograms, ForOverRange) {
                 NL(),
                 Indent(4),
                 Id("total"),
-                Op(OperatorType::UnaryAdd),
+                Op(OperatorType::AugassignAdd),
                 Id("i"),
                 NL(),
                 Dedent(4),
@@ -1321,7 +1322,7 @@ TEST(TokenizerPrograms, DISABLED_ModuleWithGlobalsFunctionsCommentsAndBlankLines
                 Id("counter"),
                 NL(),
                 Id("counter"),
-                Op(OperatorType::UnaryAdd),
+                Op(OperatorType::AugassignAdd),
                 Id("step"),
                 NL(),
                 Dedent(4),
@@ -1447,7 +1448,7 @@ TEST(DetailGetOperatorOrDelimiterType, ReturnsOperatorAndLength) {
   const auto R = detail::getOperatorOrDelimiterType("**= 2");
   ASSERT_TRUE(R.has_value());
   ASSERT_TRUE(std::holds_alternative<OperatorType>(R->first));
-  EXPECT_EQ(std::get<OperatorType>(R->first), OperatorType::UnaryExponentiate);
+  EXPECT_EQ(std::get<OperatorType>(R->first), OperatorType::AugassignExponentiate);
   EXPECT_EQ(R->second, 3u);
 }
 

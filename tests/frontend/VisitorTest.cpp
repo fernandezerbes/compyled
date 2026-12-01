@@ -312,7 +312,7 @@ TEST(VisitorSimpleStmts, TypedAssignmentVisitsTargetValueThenType) {
 }
 
 TEST(VisitorSimpleStmts, AugassignVisitsTargetThenValue) {
-  auto Tree = std::make_unique<Augassign>(id("x"), integer(1), OperatorType::UnaryAdd);
+  auto Tree = std::make_unique<Augassign>(id("x"), integer(1), OperatorType::AugassignAdd);
   EXPECT_EQ(record(*Tree), (std::vector<std::string>{"augassign", "id:x", "int:1"}));
 }
 
@@ -425,7 +425,7 @@ TEST(VisitorProgram, VisitsStatementsInOrder) {
       list<Stmt>(std::make_unique<Assignment>(list<Expr>(id("x")), integer(1)),
                  std::make_unique<WhileStmt>(binop(id("x"), integer(10), OperatorType::Less),
                                              block(std::make_unique<Augassign>(
-                                                 id("x"), integer(1), OperatorType::UnaryAdd)),
+                                                 id("x"), integer(1), OperatorType::AugassignAdd)),
                                              nullptr))};
   EXPECT_EQ(record(Tree),
             (std::vector<std::string>{"program", "assign", "id:x", "int:1", "while", "binop",

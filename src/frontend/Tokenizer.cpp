@@ -447,7 +447,7 @@ getOperatorOrDelimiterType(const std::string_view Source) {
     CurrPos++;
     if (CurrPos < Source.size() && Source[CurrPos] == '=') {
       CurrPos++;
-      return std::pair{OperatorType::UnaryAdd, CurrPos};
+      return std::pair{OperatorType::AugassignAdd, CurrPos};
     }
     return std::pair{OperatorType::Add, CurrPos};
   }
@@ -456,7 +456,7 @@ getOperatorOrDelimiterType(const std::string_view Source) {
     if (CurrPos < Source.size()) {
       if (Source[CurrPos] == '=') {
         CurrPos++;
-        return std::pair{OperatorType::UnarySubtract, CurrPos};
+        return std::pair{OperatorType::AugassignSubtract, CurrPos};
       } else if (Source[CurrPos] == '>') {
         CurrPos++;
         return std::pair{DelimiterType::Arrow, CurrPos};
@@ -471,12 +471,12 @@ getOperatorOrDelimiterType(const std::string_view Source) {
         CurrPos++;
         if (CurrPos < Source.size() && Source[CurrPos] == '=') {
           CurrPos++;
-          return std::pair{OperatorType::UnaryExponentiate, CurrPos};
+          return std::pair{OperatorType::AugassignExponentiate, CurrPos};
         }
         return std::pair{OperatorType::Exponentiate, CurrPos};
       } else if (Source[CurrPos] == '=') {
         CurrPos++;
-        return std::pair{OperatorType::UnaryMultiply, CurrPos};
+        return std::pair{OperatorType::AugassignMultiply, CurrPos};
       }
     }
     return std::pair{OperatorType::Multiply, CurrPos};
@@ -488,12 +488,12 @@ getOperatorOrDelimiterType(const std::string_view Source) {
         CurrPos++;
         if (CurrPos < Source.size() && Source[CurrPos] == '=') {
           CurrPos++;
-          return std::pair{OperatorType::UnaryIntegerDivide, CurrPos};
+          return std::pair{OperatorType::AugassignIntegerDivide, CurrPos};
         }
         return std::pair{OperatorType::IntegerDivide, CurrPos};
       } else if (Source[CurrPos] == '=') {
         CurrPos++;
-        return std::pair{OperatorType::UnaryFloatDivide, CurrPos};
+        return std::pair{OperatorType::AugassignFloatDivide, CurrPos};
       }
     }
     return std::pair{OperatorType::FloatDivide, CurrPos};
@@ -502,7 +502,7 @@ getOperatorOrDelimiterType(const std::string_view Source) {
     CurrPos++;
     if (CurrPos < Source.size() && Source[CurrPos] == '=') {
       CurrPos++;
-      return std::pair{OperatorType::UnaryModulo, CurrPos};
+      return std::pair{OperatorType::AugassignModulo, CurrPos};
     }
     return std::pair{OperatorType::Modulo, CurrPos};
   }
@@ -510,7 +510,7 @@ getOperatorOrDelimiterType(const std::string_view Source) {
     CurrPos++;
     if (CurrPos < Source.size() && Source[CurrPos] == '=') {
       CurrPos++;
-      return std::pair{OperatorType::UnaryBitwiseAnd, CurrPos};
+      return std::pair{OperatorType::AugassignBitwiseAnd, CurrPos};
     }
     return std::pair{OperatorType::BitwiseAnd, CurrPos};
   }
@@ -518,7 +518,7 @@ getOperatorOrDelimiterType(const std::string_view Source) {
     CurrPos++;
     if (CurrPos < Source.size() && Source[CurrPos] == '=') {
       CurrPos++;
-      return std::pair{OperatorType::UnaryBitwiseOr, CurrPos};
+      return std::pair{OperatorType::AugassignBitwiseOr, CurrPos};
     }
     return std::pair{OperatorType::BitwiseOr, CurrPos};
   }
@@ -526,7 +526,7 @@ getOperatorOrDelimiterType(const std::string_view Source) {
     CurrPos++;
     if (CurrPos < Source.size() && Source[CurrPos] == '=') {
       CurrPos++;
-      return std::pair{OperatorType::UnaryBitwiseXor, CurrPos};
+      return std::pair{OperatorType::AugassignBitwiseXor, CurrPos};
     }
     return std::pair{OperatorType::BitwiseXor, CurrPos};
   }
@@ -537,7 +537,7 @@ getOperatorOrDelimiterType(const std::string_view Source) {
         CurrPos++;
         if (CurrPos < Source.size() && Source[CurrPos] == '=') {
           CurrPos++;
-          return std::pair{OperatorType::UnaryLeftShift, CurrPos};
+          return std::pair{OperatorType::AugassignLeftShift, CurrPos};
         }
         return std::pair{OperatorType::LeftShift, CurrPos};
       } else if (Source[CurrPos] == '=') {
@@ -555,7 +555,7 @@ getOperatorOrDelimiterType(const std::string_view Source) {
         CurrPos++;
         if (CurrPos < Source.size() && Source[CurrPos] == '=') {
           CurrPos++;
-          return std::pair{OperatorType::UnaryRightShift, CurrPos};
+          return std::pair{OperatorType::AugassignRightShift, CurrPos};
         }
         return std::pair{OperatorType::RightShift, CurrPos};
       } else if (Source[CurrPos] == '=') {

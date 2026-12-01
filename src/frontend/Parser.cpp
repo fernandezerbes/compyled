@@ -33,18 +33,18 @@ bool isAugassign(const lexer::Token &Token) {
     return false;
 
   switch (std::get<lexer::OperatorType>(Token.Value)) {
-  case lexer::OperatorType::UnaryAdd:
-  case lexer::OperatorType::UnarySubtract:
-  case lexer::OperatorType::UnaryMultiply:
-  case lexer::OperatorType::UnaryFloatDivide:
-  case lexer::OperatorType::UnaryModulo:
-  case lexer::OperatorType::UnaryBitwiseAnd:
-  case lexer::OperatorType::UnaryBitwiseOr:
-  case lexer::OperatorType::UnaryBitwiseXor:
-  case lexer::OperatorType::UnaryLeftShift:
-  case lexer::OperatorType::UnaryRightShift:
-  case lexer::OperatorType::UnaryExponentiate:
-  case lexer::OperatorType::UnaryIntegerDivide:
+  case lexer::OperatorType::AugassignAdd:
+  case lexer::OperatorType::AugassignSubtract:
+  case lexer::OperatorType::AugassignMultiply:
+  case lexer::OperatorType::AugassignFloatDivide:
+  case lexer::OperatorType::AugassignModulo:
+  case lexer::OperatorType::AugassignBitwiseAnd:
+  case lexer::OperatorType::AugassignBitwiseOr:
+  case lexer::OperatorType::AugassignBitwiseXor:
+  case lexer::OperatorType::AugassignLeftShift:
+  case lexer::OperatorType::AugassignRightShift:
+  case lexer::OperatorType::AugassignExponentiate:
+  case lexer::OperatorType::AugassignIntegerDivide:
     return true;
   default:
     return false;

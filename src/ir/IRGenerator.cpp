@@ -26,20 +26,23 @@
 
 namespace compyled::ir {
 
-namespace detail {
+namespace {
+
+static constexpr unsigned BOOLEAN_WIDTH = 1;
+static constexpr unsigned INTEGER_WIDTH = 64;
 
 std::string sourceToModuleName(const std::string_view SourceFileName) {
   return std::filesystem::path(SourceFileName).stem().string();
 }
 
-} // namespace detail
+} // namespace
 
 using namespace ast;
 
 IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), GlobalScope_(SymbolTable_), Context_(),
-      Module_(detail::sourceToModuleName(Program->sourceFileName()), Context_),
-      IRBuilder_(Context_), ST_(), LastValue_() {
+      Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_), ST_(),
+      LastValue_(), ShouldLoad_(true) {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -65,7 +68,11 @@ void IRGenerator::visit(const Value<types::BooleanType> *Value) {
 
 // void IRGenerator::visit(const ValueType *ValueType) {}
 
-void IRGenerator::visit(const Identifier *Identifier) { LastValue_ = ST_.at(Identifier->name()); }
+void IRGenerator::visit(const Identifier *Identifier) {
+  auto [IdentifierNode, IdentifierAddr] = ST_.at(Identifier->name());
+  LastValue_ = {.Node = Identifier,
+                .Value = ShouldLoad_ ? loadValue(IdentifierAddr) : IdentifierAddr};
+}
 
 // void IRGenerator::visit(const Parameter *Parameter) {}
 
@@ -92,8 +99,8 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
     auto *Argument = Function->getArg(index);
     const auto &ParameterName = Parameter->name()->name();
     Argument->setName(ParameterName);
-    auto *AllocInst =
-        IRBuilder_.CreateAlloca(ParamTypes[index], /*ArraySize=*/nullptr, ParameterName);
+    auto *AllocInst = IRBuilder_.CreateAlloca(ParamTypes[index], /*ArraySize=*/nullptr,
+                                              std::format("{}.addr", ParameterName));
     ST_.emplace(ParameterName, NodeAndValue{.Node = Parameter.get(), .Value = AllocInst});
     IRBuilder_.CreateStore(Argument, AllocInst);
   }
@@ -109,22 +116,104 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
 // void IRGenerator::visit(const FunctionCall *FunctionCall) {}
 
 void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
-  visitChild(BinaryOperation->rhs());
-  auto [RhsNode, RhsValue] = evaluate(BinaryOperation->lhs());
-  auto [LhsNode, LhsValue] = evaluate(BinaryOperation->rhs());
-  LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateAdd(LhsValue, RhsValue)};
+  auto [LhsNode, LhsValue] = evaluate(BinaryOperation->lhs());
+  auto [RhsNode, RhsValue] = evaluate(BinaryOperation->rhs());
+
+  switch (BinaryOperation->operatorType()) {
+  case lexer::OperatorType::BitwiseAnd:
+  case lexer::OperatorType::BitwiseOr:
+  case lexer::OperatorType::BitwiseXor:
+  case lexer::OperatorType::BitwiseInvert:
+  case lexer::OperatorType::LeftShift:
+  case lexer::OperatorType::RightShift:
+  case lexer::OperatorType::LessOrEqual:
+  case lexer::OperatorType::GreaterOrEqual:
+  case lexer::OperatorType::Less:
+  case lexer::OperatorType::Greater:
+  case lexer::OperatorType::Equal:
+  case lexer::OperatorType::NotEqual:
+  case lexer::OperatorType::Assign:
+  case lexer::OperatorType::Add: {
+    // TODO: Investigate if this can be simplified using IRBuilder_.CreateBinOp()
+    if (LhsValue->getType()->isFloatingPointTy() && RhsValue->getType()->isFloatingPointTy()) {
+      LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateFAdd(LhsValue, RhsValue)};
+    } else if (LhsValue->getType()->isFloatingPointTy()) {
+      RhsValue = IRBuilder_.CreateSIToFP(RhsValue, LhsValue->getType());
+      LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateFAdd(LhsValue, RhsValue)};
+    } else if (RhsValue->getType()->isFloatingPointTy()) {
+      LhsValue = IRBuilder_.CreateSIToFP(LhsValue, RhsValue->getType());
+      LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateFAdd(LhsValue, RhsValue)};
+    } else {
+      if (LhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH) &&
+          RhsValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
+        LhsValue = IRBuilder_.CreateZExt(LhsValue, RhsValue->getType());
+      } else if (LhsValue->getType()->isIntegerTy(INTEGER_WIDTH) &&
+                 RhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+        RhsValue = IRBuilder_.CreateZExt(RhsValue, LhsValue->getType());
+      }
+      LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateAdd(LhsValue, RhsValue)};
+    }
+    break;
+  }
+  case lexer::OperatorType::Subtract: {
+    LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateSub(LhsValue, RhsValue)};
+    break;
+  }
+  case lexer::OperatorType::Exponentiate:
+  case lexer::OperatorType::Multiply:
+  case lexer::OperatorType::IntegerDivide:
+  case lexer::OperatorType::FloatDivide:
+  case lexer::OperatorType::Modulo:
+  case lexer::OperatorType::LogicalAnd:
+  case lexer::OperatorType::LogicalOr:
+  default:
+    throw std::runtime_error("Invalid binary operator type");
+  }
 }
 
-// void IRGenerator::visit(const UnaryOperation *UnaryOperation) {}
+// void IRGenerator::visit(const UnaryOperation *UnaryOperation) {
+//   switch (UnaryOperation->operatorType()) {
+//   case lexer::OperatorType::BitwiseInvert:
+//   case lexer::OperatorType::Add:
+//   case lexer::OperatorType::Subtract:
+//   case lexer::OperatorType::LogicalNot:
+//   default:
+//     throw std::runtime_error("Invalid unary operator type");
+//   }
+// }
 
-// void IRGenerator::visit(const Augassign *Augassign) {}
+// void IRGenerator::visit(const Augassign *Augassign) {
+//   switch (Augassign->operatorType()) {
+//   case lexer::OperatorType::AugassignAdd:
+//   case lexer::OperatorType::AugassignSubtract:
+//   case lexer::OperatorType::AugassignMultiply:
+//   case lexer::OperatorType::AugassignFloatDivide:
+//   case lexer::OperatorType::AugassignModulo:
+//   case lexer::OperatorType::AugassignBitwiseAnd:
+//   case lexer::OperatorType::AugassignBitwiseOr:
+//   case lexer::OperatorType::AugassignBitwiseXor:
+//   case lexer::OperatorType::AugassignLeftShift:
+//   case lexer::OperatorType::AugassignRightShift:
+//   case lexer::OperatorType::AugassignExponentiate:
+//   case lexer::OperatorType::AugassignIntegerDivide:
+//   default:
+//     throw std::runtime_error("Invalid augassign operator type");
+//   }
+// }
 
 // void IRGenerator::visit(const TypedAssignment *TypedAssignment) {}
 
 void IRGenerator::visit(const Assignment *Assignment) {
   auto [RhsNode, RhsValue] = evaluate(Assignment->rhs());
   for (const auto &Lhs : Assignment->lhss()) {
-    auto [LhsNode, LhsValue] = evaluate(Lhs.get());
+    auto [LhsNode, LhsValue] = evaluateAddress(Lhs.get());
+    auto *LhsAllocInst = static_cast<llvm::AllocaInst *>(LhsValue);
+    if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() &&
+        RhsValue->getType()->isIntegerTy()) {
+      RhsValue = IRBuilder_.CreateSIToFP(RhsValue, LhsAllocInst->getAllocatedType());
+    }
+    assert(LhsAllocInst->getAllocatedType() == RhsValue->getType() &&
+           "Lhs and Rhs must have the same type");
     IRBuilder_.CreateStore(RhsValue, LhsValue);
   }
 }
@@ -157,12 +246,7 @@ void IRGenerator::visit(const Assignment *Assignment) {
 void IRGenerator::visit(const ReturnStmt *ReturnStmt) {
   if (ReturnStmt->expression()) {
     auto [ExprNode, ExprValue] = evaluate(ReturnStmt->expression());
-    // Important: the load type must be the type of the allocated value.
-    // ReturnValue->getType() returns the value of the pointer to the allocation.
-    // TODO: Return value is not always an allocation!
-    auto *LoadedValue = IRBuilder_.CreateLoad(
-        static_cast<llvm::AllocaInst *>(ExprValue)->getAllocatedType(), ExprValue);
-    IRBuilder_.CreateRet(LoadedValue);
+    IRBuilder_.CreateRet(ExprValue);
   } else {
     IRBuilder_.CreateRetVoid();
   }
@@ -191,6 +275,18 @@ IRGenerator::NodeAndValue IRGenerator::evaluate(const ast::Expr *Expr) {
   LastValue_ = {};
   visitChild(Expr);
   return LastValue_;
+}
+
+IRGenerator::NodeAndValue IRGenerator::evaluateAddress(const ast::Expr *Expr) {
+  ShouldLoad_ = false;
+  evaluate(Expr);
+  ShouldLoad_ = true;
+  return LastValue_;
+}
+
+llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr) {
+  return IRBuilder_.CreateLoad(static_cast<llvm::AllocaInst *>(ValueAddr)->getAllocatedType(),
+                               ValueAddr, ValueAddr->getValueName());
 }
 
 } // namespace compyled::ir

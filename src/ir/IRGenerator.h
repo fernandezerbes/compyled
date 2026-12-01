@@ -33,9 +33,12 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::IRBuilder<> IRBuilder_;
   std::unordered_map<std::string, NodeAndValue> ST_;
   NodeAndValue LastValue_;
+  bool ShouldLoad_;
 
   llvm::Type *astToIrType(const lexer::BaseType Type);
   NodeAndValue evaluate(const ast::Expr *Expr);
+  NodeAndValue evaluateAddress(const ast::Expr *Expr);
+  llvm::Value *loadValue(llvm::Value *ValueAddr);
 
 public:
   explicit IRGenerator(const ast::Program *Program);

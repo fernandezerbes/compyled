@@ -8,7 +8,7 @@ using namespace compyled;
 
 TEST(Basic, CanGenerateIR) {
   lexer::Tokenizer Tokenizer(
-      "source.py", "def foo(a: int, b: float, c: bool) -> float:\n    b = b / c\n    return b\n");
+      "source.py", "def foo(a: int, b: float, c: bool) -> float:\n    b = b == c\n    return b\n");
   // lexer::Tokenizer Tokenizer("source.py",
   //                            "def foo(a: int, b: float, c: bool) -> float:\n    b = a + b\n    a
   //                            = " "a + c\n    b = c + b\n    b = a + b\n    return b\n");

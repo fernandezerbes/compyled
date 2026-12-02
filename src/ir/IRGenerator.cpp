@@ -10,6 +10,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/Instruction.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
@@ -52,17 +53,29 @@ ConsistentValues makeConsistentValuesForArithmeticOp(llvm::Value *Lhs, llvm::Val
   if (Lhs->getType()->isIntegerTy() && Rhs->getType()->isIntegerTy()) {
     Result.isFloat = false;
     if (Lhs->getType()->isIntegerTy(BOOLEAN_WIDTH) && Rhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      Result.Lhs = IRBuilder.CreateZExt(Lhs, Rhs->getType());
+      Result.Lhs = IRBuilder.CreateZExt(Lhs, Rhs->getType(), Lhs->getName(), /*IsNonNeg=*/true);
     } else if (Lhs->getType()->isIntegerTy(INTEGER_WIDTH) &&
                Rhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Result.Rhs = IRBuilder.CreateZExt(Rhs, Lhs->getType());
+      Result.Rhs = IRBuilder.CreateZExt(Rhs, Lhs->getType(), Rhs->getName(), /*IsNonNeg=*/true);
     }
   } else if (Lhs->getType()->isFloatingPointTy()) {
-    Result.Rhs = IRBuilder.CreateSIToFP(Rhs, Lhs->getType());
+    if (Rhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
+      Result.Rhs = IRBuilder.CreateSIToFP(Rhs, Lhs->getType());
+    } else if (Rhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+      Result.Rhs = IRBuilder.CreateUIToFP(Rhs, Lhs->getType(), Rhs->getName(), /*IsNonNeg=*/true);
+    } else {
+      assert(false && "Unsupported Rhs type.");
+    }
   } else if (Rhs->getType()->isFloatingPointTy()) {
-    Result.Lhs = IRBuilder.CreateSIToFP(Lhs, Rhs->getType());
+    if (Lhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
+      Result.Lhs = IRBuilder.CreateSIToFP(Lhs, Rhs->getType());
+    } else if (Lhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+      Result.Lhs = IRBuilder.CreateUIToFP(Lhs, Rhs->getType(), Lhs->getName(), /*IsNonNeg=*/true);
+    } else {
+      assert(false && "Unsupported Lhs type.");
+    }
   } else {
-    throw std::runtime_error("Unexpected types");
+    assert(false && "Unsupported types.");
   }
   return Result;
 }
@@ -163,6 +176,8 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
   auto [LhsNode, LhsValue] = evaluate(BinaryOperation->lhs());
   auto [RhsNode, RhsValue] = evaluate(BinaryOperation->rhs());
 
+  LastValue_ = {.Node = BinaryOperation};
+
   switch (BinaryOperation->operatorType()) {
   case lexer::OperatorType::BitwiseAnd:
   case lexer::OperatorType::BitwiseOr:
@@ -170,41 +185,74 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
   case lexer::OperatorType::BitwiseInvert:
   case lexer::OperatorType::LeftShift:
   case lexer::OperatorType::RightShift:
-  case lexer::OperatorType::LessOrEqual:
-  case lexer::OperatorType::GreaterOrEqual:
-  case lexer::OperatorType::Less:
-  case lexer::OperatorType::Greater:
-  case lexer::OperatorType::Equal:
-  case lexer::OperatorType::NotEqual:
-  case lexer::OperatorType::Assign:
+  // Comparison of floats must be ordered: if any operand is NaN the result is False, as per
+  // Python's semantics. See https://llvm.org/docs/LangRef.html#id330
+  case lexer::OperatorType::LessOrEqual: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Pred = ConsistentValues.isFloat ? llvm::CmpInst::Predicate::FCMP_OLE
+                                               : llvm::CmpInst::Predicate::ICMP_SLE;
+    LastValue_.Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    break;
+  }
+  case lexer::OperatorType::GreaterOrEqual: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Pred = ConsistentValues.isFloat ? llvm::CmpInst::Predicate::FCMP_OGE
+                                               : llvm::CmpInst::Predicate::ICMP_SGE;
+    LastValue_.Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    break;
+  }
+  case lexer::OperatorType::Less: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Pred = ConsistentValues.isFloat ? llvm::CmpInst::Predicate::FCMP_OLT
+                                               : llvm::CmpInst::Predicate::ICMP_SLT;
+    LastValue_.Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    break;
+  }
+  case lexer::OperatorType::Greater: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Pred = ConsistentValues.isFloat ? llvm::CmpInst::Predicate::FCMP_OGT
+                                               : llvm::CmpInst::Predicate::ICMP_SGT;
+    LastValue_.Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    break;
+  }
+  case lexer::OperatorType::Equal: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Pred = ConsistentValues.isFloat ? llvm::CmpInst::Predicate::FCMP_OEQ
+                                               : llvm::CmpInst::Predicate::ICMP_EQ;
+    LastValue_.Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    break;
+  }
+  case lexer::OperatorType::NotEqual: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Pred = ConsistentValues.isFloat ? llvm::CmpInst::Predicate::FCMP_ONE
+                                               : llvm::CmpInst::Predicate::ICMP_NE;
+    LastValue_.Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    break;
+  }
   case lexer::OperatorType::Add: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Op = ConsistentValues.isFloat ? llvm::Instruction::FAdd : llvm::Instruction::Add;
-    LastValue_ = {.Node = BinaryOperation,
-                  .Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs)};
+    LastValue_.Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
     break;
   }
   case lexer::OperatorType::Subtract: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Op = ConsistentValues.isFloat ? llvm::Instruction::FSub : llvm::Instruction::Sub;
-    LastValue_ = {.Node = BinaryOperation,
-                  .Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs)};
+    LastValue_.Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
     break;
   }
   case lexer::OperatorType::Exponentiate:
   case lexer::OperatorType::Multiply: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Op = ConsistentValues.isFloat ? llvm::Instruction::FMul : llvm::Instruction::Mul;
-    LastValue_ = {.Node = BinaryOperation,
-                  .Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs)};
+    LastValue_.Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
     break;
   }
   case lexer::OperatorType::IntegerDivide:
   case lexer::OperatorType::FloatDivide: {
     auto ConsistentValues = makeConsistentValuesForFloatOp(LhsValue, RhsValue, IRBuilder_);
-    LastValue_ = {.Node = BinaryOperation,
-                  .Value = IRBuilder_.CreateBinOp(llvm::Instruction::FDiv, ConsistentValues.Lhs,
-                                                  ConsistentValues.Rhs)};
+    LastValue_.Value =
+        IRBuilder_.CreateBinOp(llvm::Instruction::FDiv, ConsistentValues.Lhs, ConsistentValues.Rhs);
     break;
   }
   case lexer::OperatorType::Modulo:

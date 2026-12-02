@@ -10,6 +10,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/Instruction.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -33,6 +34,49 @@ static constexpr unsigned INTEGER_WIDTH = 64;
 
 std::string sourceToModuleName(const std::string_view SourceFileName) {
   return std::filesystem::path(SourceFileName).stem().string();
+}
+
+bool isAnyValueFloat(const llvm::Value *Lhs, const llvm::Value *Rhs) {
+  return Lhs->getType()->isFloatingPointTy() || Rhs->getType()->isFloatingPointTy();
+}
+
+struct ConsistentValues {
+  llvm::Value *Lhs;
+  llvm::Value *Rhs;
+  bool isFloat;
+};
+
+ConsistentValues makeConsistentValuesForArithmeticOp(llvm::Value *Lhs, llvm::Value *Rhs,
+                                                     llvm::IRBuilder<> &IRBuilder) {
+  auto Result = ConsistentValues{.Lhs = Lhs, .Rhs = Rhs, .isFloat = true};
+  if (Lhs->getType()->isIntegerTy() && Rhs->getType()->isIntegerTy()) {
+    Result.isFloat = false;
+    if (Lhs->getType()->isIntegerTy(BOOLEAN_WIDTH) && Rhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
+      Result.Lhs = IRBuilder.CreateZExt(Lhs, Rhs->getType());
+    } else if (Lhs->getType()->isIntegerTy(INTEGER_WIDTH) &&
+               Rhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+      Result.Rhs = IRBuilder.CreateZExt(Rhs, Lhs->getType());
+    }
+  } else if (Lhs->getType()->isFloatingPointTy()) {
+    Result.Rhs = IRBuilder.CreateSIToFP(Rhs, Lhs->getType());
+  } else if (Rhs->getType()->isFloatingPointTy()) {
+    Result.Lhs = IRBuilder.CreateSIToFP(Lhs, Rhs->getType());
+  } else {
+    throw std::runtime_error("Unexpected types");
+  }
+  return Result;
+}
+
+ConsistentValues makeConsistentValuesForFloatOp(llvm::Value *Lhs, llvm::Value *Rhs,
+                                                llvm::IRBuilder<> &IRBuilder) {
+  auto Result = ConsistentValues{.Lhs = Lhs, .Rhs = Rhs, .isFloat = true};
+  if (Lhs->getType()->isIntegerTy()) {
+    Result.Lhs = IRBuilder.CreateSIToFP(Rhs, llvm::Type::getDoubleTy(IRBuilder.getContext()));
+  }
+  if (Rhs->getType()->isIntegerTy()) {
+    Result.Rhs = IRBuilder.CreateSIToFP(Rhs, llvm::Type::getDoubleTy(IRBuilder.getContext()));
+  }
+  return Result;
 }
 
 } // namespace
@@ -134,35 +178,35 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
   case lexer::OperatorType::NotEqual:
   case lexer::OperatorType::Assign:
   case lexer::OperatorType::Add: {
-    // TODO: Investigate if this can be simplified using IRBuilder_.CreateBinOp()
-    if (LhsValue->getType()->isFloatingPointTy() && RhsValue->getType()->isFloatingPointTy()) {
-      LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateFAdd(LhsValue, RhsValue)};
-    } else if (LhsValue->getType()->isFloatingPointTy()) {
-      RhsValue = IRBuilder_.CreateSIToFP(RhsValue, LhsValue->getType());
-      LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateFAdd(LhsValue, RhsValue)};
-    } else if (RhsValue->getType()->isFloatingPointTy()) {
-      LhsValue = IRBuilder_.CreateSIToFP(LhsValue, RhsValue->getType());
-      LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateFAdd(LhsValue, RhsValue)};
-    } else {
-      if (LhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH) &&
-          RhsValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
-        LhsValue = IRBuilder_.CreateZExt(LhsValue, RhsValue->getType());
-      } else if (LhsValue->getType()->isIntegerTy(INTEGER_WIDTH) &&
-                 RhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-        RhsValue = IRBuilder_.CreateZExt(RhsValue, LhsValue->getType());
-      }
-      LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateAdd(LhsValue, RhsValue)};
-    }
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Op = ConsistentValues.isFloat ? llvm::Instruction::FAdd : llvm::Instruction::Add;
+    LastValue_ = {.Node = BinaryOperation,
+                  .Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs)};
     break;
   }
   case lexer::OperatorType::Subtract: {
-    LastValue_ = {.Node = BinaryOperation, .Value = IRBuilder_.CreateSub(LhsValue, RhsValue)};
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Op = ConsistentValues.isFloat ? llvm::Instruction::FSub : llvm::Instruction::Sub;
+    LastValue_ = {.Node = BinaryOperation,
+                  .Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs)};
     break;
   }
   case lexer::OperatorType::Exponentiate:
-  case lexer::OperatorType::Multiply:
+  case lexer::OperatorType::Multiply: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Op = ConsistentValues.isFloat ? llvm::Instruction::FMul : llvm::Instruction::Mul;
+    LastValue_ = {.Node = BinaryOperation,
+                  .Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs)};
+    break;
+  }
   case lexer::OperatorType::IntegerDivide:
-  case lexer::OperatorType::FloatDivide:
+  case lexer::OperatorType::FloatDivide: {
+    auto ConsistentValues = makeConsistentValuesForFloatOp(LhsValue, RhsValue, IRBuilder_);
+    LastValue_ = {.Node = BinaryOperation,
+                  .Value = IRBuilder_.CreateBinOp(llvm::Instruction::FDiv, ConsistentValues.Lhs,
+                                                  ConsistentValues.Rhs)};
+    break;
+  }
   case lexer::OperatorType::Modulo:
   case lexer::OperatorType::LogicalAnd:
   case lexer::OperatorType::LogicalOr:

@@ -255,7 +255,12 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
         IRBuilder_.CreateBinOp(llvm::Instruction::FDiv, ConsistentValues.Lhs, ConsistentValues.Rhs);
     break;
   }
-  case lexer::OperatorType::Modulo:
+  case lexer::OperatorType::Modulo: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    const auto Op = ConsistentValues.isFloat ? llvm::Instruction::FRem : llvm::Instruction::SRem;
+    LastValue_.Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    break;
+  }
   case lexer::OperatorType::LogicalAnd:
   case lexer::OperatorType::LogicalOr:
   default:

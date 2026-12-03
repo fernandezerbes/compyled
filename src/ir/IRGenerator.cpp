@@ -248,11 +248,24 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
     LastValue_.Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
     break;
   }
-  case lexer::OperatorType::IntegerDivide:
+  case lexer::OperatorType::IntegerDivide: {
+    auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
+    if (ConsistentValues.isFloat) {
+      // When any of the left and right values are floats, the integer division in python behaves
+      // like lhs // rhs == (lhs - lhs % rhs) / rhs. We emulate that behavior by generating
+      // instructions for the expression on the right.
+      auto *Modulo = IRBuilder_.CreateFRem(ConsistentValues.Lhs, ConsistentValues.Rhs);
+      auto *Subtraction = IRBuilder_.CreateFSub(ConsistentValues.Lhs, Modulo);
+      LastValue_.Value = IRBuilder_.CreateFDiv(Subtraction, ConsistentValues.Rhs);
+    } else {
+      // Both are integers, just use normal integer division.
+      LastValue_.Value = IRBuilder_.CreateSDiv(ConsistentValues.Lhs, ConsistentValues.Rhs);
+    }
+    break;
+  }
   case lexer::OperatorType::FloatDivide: {
     auto ConsistentValues = makeConsistentValuesForFloatOp(LhsValue, RhsValue, IRBuilder_);
-    LastValue_.Value =
-        IRBuilder_.CreateBinOp(llvm::Instruction::FDiv, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    LastValue_.Value = IRBuilder_.CreateFDiv(ConsistentValues.Lhs, ConsistentValues.Rhs);
     break;
   }
   case lexer::OperatorType::Modulo: {

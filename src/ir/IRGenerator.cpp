@@ -13,6 +13,7 @@
 #include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/Instruction.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Type.h>
@@ -265,7 +266,36 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
     LastValue_.Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
     break;
   }
-  case lexer::OperatorType::Exponentiate:
+  case lexer::OperatorType::Exponentiate: {
+    // LLVM doesn't have an intrinsic pow that works with integral bases.
+    // So, if we have an integral base we cast to a double first.
+    llvm::Value *Base = LhsValue;
+    if (LhsValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
+      Base = IRBuilder_.CreateSIToFP(LhsValue, llvm::Type::getDoubleTy(Context_));
+    } else if (LhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+      Base = IRBuilder_.CreateZExt(LhsValue, llvm::Type::getDoubleTy(Context_), LhsValue->getName(),
+                                   /*IsNonNeg=*/true);
+    }
+
+    if (RhsValue->getType()->isIntegerTy()) {
+      // See https://llvm.org/docs/LangRef.html#llvm-powi-intrinsic
+      LastValue_.Value =
+          IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::powi, {Base, RhsValue});
+    } else {
+      // See https://llvm.org/docs/LangRef.html#llvm-pow-intrinsic
+      LastValue_.Value =
+          IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::pow, {Base, RhsValue});
+    }
+
+    if (LhsValue->getType()->isIntegerTy() && RhsValue->getType()->isIntegerTy()) {
+      // When both the base and the exponent are integral types, the result must be an integral type
+      // per Python semantics. Therefore, we do a cast here to the original type of the Lhs.
+      // Even if the Lhs is a boolean (int1) type this is enough, because the result of a boolean to
+      // the power of any integral exponent will be 0 or 1, which fits in a boolean.
+      LastValue_.Value = IRBuilder_.CreateFPToSI(LastValue_.Value, LhsValue->getType());
+    }
+    break;
+  }
   case lexer::OperatorType::Multiply: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Op = ConsistentValues.anyFloat ? llvm::Instruction::FMul : llvm::Instruction::Mul;

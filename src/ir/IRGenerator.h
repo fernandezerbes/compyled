@@ -62,8 +62,8 @@ public:
   void visit(const ast::Assignment *Assignment) override;
   // void visit(const ast::IfExpr *IfExpr) override;
   // void visit(const ast::Block *Block) override;
-  // void visit(const ast::IfStmt *IfStmt) override;
-  // void visit(const ast::ElifStmt *ElifStmt) override;
+  void visit(const ast::IfStmt *IfStmt) override;
+  void visit(const ast::ElifStmt *ElifStmt) override;
   // void visit(const ast::ForStmt *ForStmt) override;
   // void visit(const ast::WhileStmt *WhileStmt) override;
   // void visit(const ast::GlobalStmt *GlobalStmt) override;

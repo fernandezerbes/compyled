@@ -386,9 +386,37 @@ void IRGenerator::visit(const Assignment *Assignment) {
 
 // void IRGenerator::visit(const Block *Block) {}
 
-// void IRGenerator::visit(const IfStmt *IfStmt) {}
+void IRGenerator::visit(const IfStmt *IfStmt) {
+  auto [ConditionNode, ConditionValue] = evaluate(IfStmt->condition());
+  auto *StartBlock = IRBuilder_.GetInsertBlock();
+  auto *BlockIfThen = llvm::BasicBlock::Create(Context_, "if-then", StartBlock->getParent());
+  auto *BlockIfElse = llvm::BasicBlock::Create(Context_, "if-else", StartBlock->getParent());
+  IRBuilder_.CreateCondBr(ConditionValue, BlockIfThen, BlockIfElse);
+  IRBuilder_.SetInsertPoint(BlockIfThen);
+  visitChild(IfStmt->ifBlock());
 
-// void IRGenerator::visit(const ElifStmt *ElifStmt) {}
+  IRBuilder_.SetInsertPoint(BlockIfElse);
+  for (const auto &ElifStmt : IfStmt->elifStmts()) {
+    visitChild(ElifStmt.get());
+  }
+
+  if (IfStmt->elseBlock()) {
+    IRBuilder_.GetInsertBlock()->setName("if-else");
+    visitChild(IfStmt->elseBlock());
+  }
+
+  IRBuilder_.SetInsertPoint(llvm::BasicBlock::Create(Context_, "if-end"));
+}
+
+void IRGenerator::visit(const ElifStmt *ElifStmt) {
+  // FIXME: elif segfaults
+  auto *ElifThenBlock = IRBuilder_.GetInsertBlock();
+  ElifThenBlock->setName("elif-then");
+  auto [ConditionNode, ConditionValue] = evaluate(ElifStmt->condition());
+  auto *BlockElifEnd = llvm::BasicBlock::Create(Context_, "elif-end");
+  IRBuilder_.CreateCondBr(ConditionValue, IRBuilder_.GetInsertBlock(), BlockElifEnd);
+  IRBuilder_.SetInsertPoint(BlockElifEnd);
+}
 
 // void IRGenerator::visit(const ForStmt *ForStmt) {
 //   auto ForStmtScope = ScopeTy(SymbolTable_);

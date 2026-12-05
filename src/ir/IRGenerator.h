@@ -30,7 +30,6 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::LLVMContext Context_;
   llvm::Module Module_;
   llvm::IRBuilder<> IRBuilder_;
-  llvm::Function *MainFunction_;
   NodeAndValue LastValue_;
   bool ShouldLoad_;
 
@@ -78,7 +77,7 @@ public:
   // void visit(const ast::BreakStmt *BreakStmt) override;
   // void visit(const ast::PassStmt *PassStmt) override;
   void visit(const ast::ReturnStmt *ReturnStmt) override;
-  // void visit(const ast::Program *Program) override;
+  void visit(const ast::Program *Program) override;
 };
 
 } // namespace compyled::ir

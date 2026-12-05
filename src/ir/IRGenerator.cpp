@@ -100,7 +100,7 @@ using namespace ast;
 IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), ModuleScope_(SymbolTable_), Context_(),
       Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_),
-      MainFunction_(makeMainFunction()), LastValue_(), ShouldLoad_(true), IfEndBlock_() {
+      LastValue_(), ShouldLoad_(true), IfEndBlock_() {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -490,7 +490,11 @@ void IRGenerator::visit(const ReturnStmt *ReturnStmt) {
   }
 }
 
-// void IRGenerator::visit(const Program *Program) {}
+void IRGenerator::visit(const Program *Program) {
+  auto *MainFunction = makeMainFunction();
+  visitor::Visitor::visit(Program);
+  IRBuilder_.CreateRet(IRBuilder_.getInt32(0));
+}
 
 llvm::Type *IRGenerator::astToIrType(const lexer::BaseType Type) {
   switch (Type) {
@@ -528,7 +532,7 @@ llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr) {
 }
 
 llvm::Function *IRGenerator::makeMainFunction() {
-  auto *ReturnType = llvm::Type::getVoidTy(Context_);
+  auto *ReturnType = llvm::Type::getInt32Ty(Context_);
   auto *FunctionType = llvm::FunctionType::get(ReturnType, /*isVarArg*/ false);
   static constexpr auto FunctionName = "main";
   auto *Function = llvm::Function::Create(

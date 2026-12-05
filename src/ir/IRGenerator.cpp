@@ -100,7 +100,7 @@ using namespace ast;
 IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), GlobalScope_(SymbolTable_), Context_(),
       Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_), ST_(),
-      LastValue_(), ShouldLoad_(true) {
+      LastValue_(), ShouldLoad_(true), IfEndBlock_() {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -164,6 +164,11 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
   }
 
   visitChild(FunctionDeclaration->body());
+
+  auto *ReturnBB = IRBuilder_.GetInsertBlock();
+  if (EntryBB != ReturnBB) {
+    ReturnBB->setName("return");
+  }
 
   const auto HasErrors = llvm::verifyFunction(*Function, &llvm::errs());
   if (HasErrors) {
@@ -386,36 +391,53 @@ void IRGenerator::visit(const Assignment *Assignment) {
 
 // void IRGenerator::visit(const Block *Block) {}
 
-void IRGenerator::visit(const IfStmt *IfStmt) {
-  auto [ConditionNode, ConditionValue] = evaluate(IfStmt->condition());
-  auto *StartBlock = IRBuilder_.GetInsertBlock();
-  auto *BlockIfThen = llvm::BasicBlock::Create(Context_, "if-then", StartBlock->getParent());
-  auto *BlockIfElse = llvm::BasicBlock::Create(Context_, "if-else", StartBlock->getParent());
-  IRBuilder_.CreateCondBr(ConditionValue, BlockIfThen, BlockIfElse);
-  IRBuilder_.SetInsertPoint(BlockIfThen);
-  visitChild(IfStmt->ifBlock());
+/*
+For an if-elif-else stmt like the following
 
-  IRBuilder_.SetInsertPoint(BlockIfElse);
+```python
+if cond1:
+  block1
+elif cond2:
+  block2
+else:
+  block3
+end:
+  block4
+```
+
+We emit IR with the following properties:
+- The end block is always present, even if unreachable. The optimization pass will remove it if
+necessary.
+- When block1-3 have terminators (i.e. branch, ret, etc.), they fall through the next elif/else,
+i.e. they don't jump to the end.
+- When block1-3 don't have terminators, they jump to the end, i.e. a branch instruction is added
+after block1-3.
+*/
+void IRGenerator::visit(const IfStmt *IfStmt) {
+  // Save previous end block to restore it at the end, necessary for nested if statetements.
+  auto *PrevIfEndBlock = IfEndBlock_;
+  auto *ConditionBlock = IRBuilder_.GetInsertBlock();
+  IfEndBlock_ = llvm::BasicBlock::Create(Context_, "if-end", ConditionBlock->getParent());
+
+  emitIfElse(IfStmt->condition(), IfStmt->ifBlock());
+
   for (const auto &ElifStmt : IfStmt->elifStmts()) {
     visitChild(ElifStmt.get());
   }
 
   if (IfStmt->elseBlock()) {
-    IRBuilder_.GetInsertBlock()->setName("if-else");
     visitChild(IfStmt->elseBlock());
+    jumpToIfEndBlockIfNotTerminated();
   }
 
-  IRBuilder_.SetInsertPoint(llvm::BasicBlock::Create(Context_, "if-end"));
+  IRBuilder_.SetInsertPoint(IfEndBlock_);
+
+  // Restore the previous if-end block, necessary for nested ifs where PrevIfEndBlock != nullptr
+  IfEndBlock_ = PrevIfEndBlock;
 }
 
 void IRGenerator::visit(const ElifStmt *ElifStmt) {
-  // FIXME: elif segfaults
-  auto *ElifThenBlock = IRBuilder_.GetInsertBlock();
-  ElifThenBlock->setName("elif-then");
-  auto [ConditionNode, ConditionValue] = evaluate(ElifStmt->condition());
-  auto *BlockElifEnd = llvm::BasicBlock::Create(Context_, "elif-end");
-  IRBuilder_.CreateCondBr(ConditionValue, IRBuilder_.GetInsertBlock(), BlockElifEnd);
-  IRBuilder_.SetInsertPoint(BlockElifEnd);
+  emitIfElse(ElifStmt->condition(), ElifStmt->elifBlock());
 }
 
 // void IRGenerator::visit(const ForStmt *ForStmt) {
@@ -479,6 +501,29 @@ IRGenerator::NodeAndValue IRGenerator::evaluateAddress(const ast::Expr *Expr) {
 llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr) {
   return IRBuilder_.CreateLoad(static_cast<llvm::AllocaInst *>(ValueAddr)->getAllocatedType(),
                                ValueAddr, ValueAddr->getValueName());
+}
+
+void IRGenerator::emitIfElse(const Expr *Condition, const Block *TakenBlock) {
+  auto *ConditionBlock = IRBuilder_.GetInsertBlock();
+  auto [ConditionNode, ConditionValue] = evaluate(Condition);
+  auto *BlockIfThen = llvm::BasicBlock::Create(Context_, "if-then", ConditionBlock->getParent());
+  auto *BlockIfElse = llvm::BasicBlock::Create(Context_, "if-else", ConditionBlock->getParent());
+  IRBuilder_.CreateCondBr(ConditionValue, BlockIfThen, BlockIfElse);
+
+  // Emit instructions in the taken block
+  IRBuilder_.SetInsertPoint(BlockIfThen);
+  visitChild(TakenBlock);
+  jumpToIfEndBlockIfNotTerminated();
+
+  // We finished the taken block, the next instructions go to the non-taken block
+  IRBuilder_.SetInsertPoint(BlockIfElse);
+}
+
+void IRGenerator::jumpToIfEndBlockIfNotTerminated() {
+  assert(IfEndBlock_ && "Undefined if-end block to branch to. Ensure you're inside an if-stmt");
+  if (!IRBuilder_.GetInsertBlock()->getTerminator()) {
+    IRBuilder_.CreateBr(IfEndBlock_);
+  }
 }
 
 } // namespace compyled::ir

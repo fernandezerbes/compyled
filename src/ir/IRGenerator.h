@@ -40,6 +40,13 @@ class IRGenerator : public ast::visitor::Visitor {
   NodeAndValue evaluateAddress(const ast::Expr *Expr);
   llvm::Value *loadValue(llvm::Value *ValueAddr);
 
+  // Keeps track of the end block of the current if stmt.
+  llvm::BasicBlock *IfEndBlock_;
+  // Emit code for the condition and taken block of an if or elif stmt.
+  void emitIfElse(const ast::Expr *Condition, const ast::Block *TakenBlock);
+  // If a block in if/elif statements is not terminated, add a branch to the if-end block.
+  void jumpToIfEndBlockIfNotTerminated();
+
 public:
   explicit IRGenerator(const ast::Program *Program);
   ~IRGenerator() override = default;

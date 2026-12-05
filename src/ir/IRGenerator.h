@@ -37,6 +37,7 @@ class IRGenerator : public ast::visitor::Visitor {
   NodeAndValue evaluate(const ast::Expr *Expr);
   NodeAndValue evaluateAddress(const ast::Expr *Expr);
   llvm::Value *loadValue(llvm::Value *ValueAddr);
+  void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);
   llvm::Function *makeMainFunction();
 
   // Keeps track of the end block of the current if stmt.
@@ -64,7 +65,7 @@ public:
   void visit(const ast::BinaryOperation *BinaryOperation) override;
   // void visit(const ast::UnaryOperation *UnaryOperation) override;
   // void visit(const ast::Augassign *Augassign) override;
-  // void visit(const ast::TypedAssignment *TypedAssignment) override;
+  void visit(const ast::TypedAssignment *TypedAssignment) override;
   void visit(const ast::Assignment *Assignment) override;
   // void visit(const ast::IfExpr *IfExpr) override;
   // void visit(const ast::Block *Block) override;

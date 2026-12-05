@@ -400,20 +400,19 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
 //   }
 // }
 
-// void IRGenerator::visit(const TypedAssignment *TypedAssignment) {}
+void IRGenerator::visit(const TypedAssignment *TypedAssignment) {
+  auto [RhsNode, RhsValue] = evaluate(TypedAssignment->rhs());
+  // FIXME: Segfaults. Need to add lhs declared variable to symbol table and create an alloca at the
+  // function entry block.
+  auto *Function = IRBuilder_.GetInsertBlock()->getParent();
+  auto &EntryBlock = Function->getEntryBlock();
+  storeValue(TypedAssignment->lhs(), RhsValue);
+}
 
 void IRGenerator::visit(const Assignment *Assignment) {
   auto [RhsNode, RhsValue] = evaluate(Assignment->rhs());
   for (const auto &Lhs : Assignment->lhss()) {
-    auto [LhsNode, LhsValue] = evaluateAddress(Lhs.get());
-    auto *LhsAllocInst = static_cast<llvm::AllocaInst *>(LhsValue);
-    if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() &&
-        RhsValue->getType()->isIntegerTy()) {
-      RhsValue = IRBuilder_.CreateSIToFP(RhsValue, LhsAllocInst->getAllocatedType());
-    }
-    assert(LhsAllocInst->getAllocatedType() == RhsValue->getType() &&
-           "Lhs and Rhs must have the same type");
-    IRBuilder_.CreateStore(RhsValue, LhsValue);
+    storeValue(Lhs.get(), RhsValue);
   }
 }
 
@@ -539,6 +538,17 @@ IRGenerator::NodeAndValue IRGenerator::evaluateAddress(const ast::Expr *Expr) {
 llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr) {
   return IRBuilder_.CreateLoad(static_cast<llvm::AllocaInst *>(ValueAddr)->getAllocatedType(),
                                ValueAddr, ValueAddr->getValueName());
+}
+
+void IRGenerator::storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue) {
+  auto [LhsNode, LhsValue] = evaluateAddress(Lhs);
+  auto *LhsAllocInst = static_cast<llvm::AllocaInst *>(LhsValue);
+  if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() && RhsValue->getType()->isIntegerTy()) {
+    RhsValue = IRBuilder_.CreateSIToFP(RhsValue, LhsAllocInst->getAllocatedType());
+  }
+  assert(LhsAllocInst->getAllocatedType() == RhsValue->getType() &&
+         "Lhs and Rhs must have the same type");
+  IRBuilder_.CreateStore(RhsValue, LhsValue);
 }
 
 llvm::Function *IRGenerator::makeMainFunction() {

@@ -104,7 +104,13 @@ IRGenerator::IRGenerator(const Program *Program)
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
-void IRGenerator::generate() { visitChild(Program_); }
+void IRGenerator::generate() {
+  visitChild(Program_);
+  const auto HasErrors = llvm::verifyModule(Module_, &llvm::errs());
+  if (HasErrors) {
+    throw std::runtime_error("Module has errors");
+  }
+}
 
 void IRGenerator::printIR(std::ostream &OStream) const {
   auto LLVMOStream = llvm::raw_os_ostream(OStream);
@@ -175,7 +181,7 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
 
   const auto HasErrors = llvm::verifyFunction(*Function, &llvm::errs());
   if (HasErrors) {
-    throw std::runtime_error("Function has errors");
+    throw std::runtime_error(std::format("{} function has errors", FunctionName));
   }
 
   IRBuilder_.SetInsertPoint(StartInsertionPoint);
@@ -494,6 +500,10 @@ void IRGenerator::visit(const Program *Program) {
   auto *MainFunction = makeMainFunction();
   visitor::Visitor::visit(Program);
   IRBuilder_.CreateRet(IRBuilder_.getInt32(0));
+  const auto HasErrors = llvm::verifyFunction(*MainFunction, &llvm::errs());
+  if (HasErrors) {
+    throw std::runtime_error("main function has errors");
+  }
 }
 
 llvm::Type *IRGenerator::astToIrType(const lexer::BaseType Type) {

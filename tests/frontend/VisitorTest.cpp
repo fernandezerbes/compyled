@@ -72,7 +72,7 @@ public:
     Visitor::visit(N);
   }
   void visit(const Identifier *N) override {
-    Log.push_back("id:" + N->name());
+    Log.push_back(std::format("id:{}", N->name()));
     Visitor::visit(N);
   }
   void visit(const Parameter *N) override {
@@ -284,14 +284,14 @@ TEST(VisitorExpressions, IfExprVisitsConditionThenBothBranches) {
 }
 
 TEST(VisitorExpressions, FunctionCallVisitsArgumentsInOrder) {
-  auto Tree =
-      std::make_unique<FunctionCall>(list<Expr>(id("a"), integer(1), binop(id("b"), id("c"))));
+  auto Tree = std::make_unique<FunctionCall>(
+      id("foo"), list<Expr>(id("a"), integer(1), binop(id("b"), id("c"))));
   EXPECT_EQ(record(*Tree),
             (std::vector<std::string>{"call", "id:a", "int:1", "binop", "id:b", "id:c"}));
 }
 
 TEST(VisitorExpressions, FunctionCallWithoutArguments) {
-  auto Tree = std::make_unique<FunctionCall>(list<Expr>());
+  auto Tree = std::make_unique<FunctionCall>(id("foo"), list<Expr>());
   EXPECT_EQ(record(*Tree), (std::vector<std::string>{"call"}));
 }
 

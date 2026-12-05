@@ -98,9 +98,9 @@ ConsistentValues makeConsistentValuesForFloatOp(llvm::Value *Lhs, llvm::Value *R
 using namespace ast;
 
 IRGenerator::IRGenerator(const Program *Program)
-    : Program_(Program), SymbolTable_(), GlobalScope_(SymbolTable_), Context_(),
-      Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_), ST_(),
-      LastValue_(), ShouldLoad_(true), IfEndBlock_() {
+    : Program_(Program), SymbolTable_(), ModuleScope_(SymbolTable_), Context_(),
+      Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_),
+      MainFunction_(makeMainFunction()), LastValue_(), ShouldLoad_(true), IfEndBlock_() {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -127,7 +127,7 @@ void IRGenerator::visit(const Value<types::BooleanType> *Value) {
 // void IRGenerator::visit(const ValueType *ValueType) {}
 
 void IRGenerator::visit(const Identifier *Identifier) {
-  auto [IdentifierNode, IdentifierAddr] = ST_.at(Identifier->name());
+  auto [IdentifierNode, IdentifierAddr] = SymbolTable_.lookup(Identifier->name());
   LastValue_ = {.Node = Identifier,
                 .Value = ShouldLoad_ ? loadValue(IdentifierAddr) : IdentifierAddr};
 }
@@ -135,6 +135,7 @@ void IRGenerator::visit(const Identifier *Identifier) {
 // void IRGenerator::visit(const Parameter *Parameter) {}
 
 void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
+  auto *StartInsertionPoint = IRBuilder_.GetInsertBlock();
   auto FunctionScope = ScopeTy(SymbolTable_);
 
   auto ParamTypes = std::vector<llvm::Type *>{};
@@ -145,9 +146,11 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
 
   auto *ReturnType = astToIrType(FunctionDeclaration->returnType()->get());
   auto *FunctionType = llvm::FunctionType::get(ReturnType, ParamTypes, /*isVarArg*/ false);
-  const auto FunctionName = FunctionDeclaration->name()->name();
+  const auto &FunctionName = FunctionDeclaration->name()->name();
   auto *Function = llvm::Function::Create(
       FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
+  SymbolTable_.insertIntoScope(FunctionScope.getParentScope(), FunctionName,
+                               {.Node = FunctionDeclaration, .Value = Function});
 
   auto *EntryBB =
       llvm::BasicBlock::Create(Context_, std::format("{}-entry", FunctionName), Function);
@@ -159,7 +162,7 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
     Argument->setName(ParameterName);
     auto *AllocInst = IRBuilder_.CreateAlloca(ParamTypes[index], /*ArraySize=*/nullptr,
                                               std::format("{}.addr", ParameterName));
-    ST_.emplace(ParameterName, NodeAndValue{.Node = Parameter.get(), .Value = AllocInst});
+    SymbolTable_.insert(ParameterName, NodeAndValue{.Node = Parameter.get(), .Value = AllocInst});
     IRBuilder_.CreateStore(Argument, AllocInst);
   }
 
@@ -174,9 +177,30 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
   if (HasErrors) {
     throw std::runtime_error("Function has errors");
   }
+
+  IRBuilder_.SetInsertPoint(StartInsertionPoint);
 }
 
-// void IRGenerator::visit(const FunctionCall *FunctionCall) {}
+void IRGenerator::visit(const FunctionCall *FunctionCall) {
+  const auto &FunctionName = FunctionCall->functionName()->name();
+  auto [FunctionNode, FunctionValue] = SymbolTable_.lookup(FunctionName);
+  assert(dynamic_cast<const ast::FunctionDeclaration *>(FunctionNode) &&
+         "Function symbol must be a declaration");
+  const auto *FunctionNodeDecl = static_cast<const ast::FunctionDeclaration *>(FunctionNode);
+
+  std::vector<llvm::Value *> Args(FunctionNodeDecl->parameters().size());
+  for (const auto [Index, Parameter] : FunctionNodeDecl->parameters() | std::views::enumerate) {
+    if (Index < FunctionCall->arguments().size()) {
+      Args[Index] = evaluate(FunctionCall->arguments()[Index].get()).Value;
+    } else {
+      assert(Parameter->defaultValue() &&
+             "Caller must provide arguments for all non-default parameters");
+      Args[Index] = evaluate(Parameter->defaultValue()).Value;
+    }
+  }
+  IRBuilder_.CreateCall(static_cast<llvm::Function *>(FunctionValue)->getFunctionType(),
+                        FunctionValue, Args, std::format("{}.ret", FunctionName));
+}
 
 void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
   auto [LhsNode, LhsValue] = evaluate(BinaryOperation->lhs());
@@ -501,6 +525,19 @@ IRGenerator::NodeAndValue IRGenerator::evaluateAddress(const ast::Expr *Expr) {
 llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr) {
   return IRBuilder_.CreateLoad(static_cast<llvm::AllocaInst *>(ValueAddr)->getAllocatedType(),
                                ValueAddr, ValueAddr->getValueName());
+}
+
+llvm::Function *IRGenerator::makeMainFunction() {
+  auto *ReturnType = llvm::Type::getVoidTy(Context_);
+  auto *FunctionType = llvm::FunctionType::get(ReturnType, /*isVarArg*/ false);
+  static constexpr auto FunctionName = "main";
+  auto *Function = llvm::Function::Create(
+      FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
+  SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, {.Node = Program_, .Value = Function});
+  auto *EntryBB =
+      llvm::BasicBlock::Create(Context_, std::format("{}-entry", FunctionName), Function);
+  IRBuilder_.SetInsertPoint(EntryBB);
+  return Function;
 }
 
 void IRGenerator::emitIfElse(const Expr *Condition, const Block *TakenBlock) {

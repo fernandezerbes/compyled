@@ -71,7 +71,7 @@ public:
 
   void accept(visitor::Visitor *Visitor) const override;
 
-  std::string name() const;
+  const std::string_view name() const;
 };
 
 class Parameter : public ASTNode {
@@ -126,14 +126,17 @@ public:
 };
 
 class FunctionCall : public Expr {
+  std::unique_ptr<Identifier> FunctionName_;
   std::vector<std::unique_ptr<Expr>> Arguments_;
 
 public:
-  explicit FunctionCall(std::vector<std::unique_ptr<Expr>> &&Arguments);
+  FunctionCall(std::unique_ptr<Identifier> &&FunctionName,
+               std::vector<std::unique_ptr<Expr>> &&Arguments);
   ~FunctionCall() override = default;
 
   void accept(visitor::Visitor *Visitor) const override;
 
+  Identifier *functionName() const;
   std::span<const std::unique_ptr<Expr>> arguments() const;
 };
 

@@ -202,7 +202,7 @@ std::string dump(const ast::ASTNode *N) {
     return "_";
   }
   if (const auto *V = dynamic_cast<const ast::Identifier *>(N)) {
-    return V->name();
+    return std::string(V->name());
   }
   if (const auto *V = dynamic_cast<const ast::Value<types::IntegerType> *>(N)) {
     return std::to_string(V->get());

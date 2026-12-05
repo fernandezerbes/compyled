@@ -29,7 +29,7 @@ Identifier::Identifier(std::string &&Name) : Name_(std::move(Name)) {}
 
 void Identifier::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
-std::string Identifier::name() const { return Name_; }
+const std::string_view Identifier::name() const { return Name_; }
 
 Parameter::Parameter(std::unique_ptr<Identifier> &&Name, std::unique_ptr<ValueType> &&Type,
                      std::unique_ptr<Expr> &&Default)
@@ -82,10 +82,13 @@ ValueType *FunctionDeclaration::returnType() const { return ReturnType_.get(); }
 
 Block *FunctionDeclaration::body() const { return Body_.get(); }
 
-FunctionCall::FunctionCall(std::vector<std::unique_ptr<Expr>> &&Arguments)
-    : Arguments_(std::move(Arguments)) {}
+FunctionCall::FunctionCall(std::unique_ptr<Identifier> &&FunctionName,
+                           std::vector<std::unique_ptr<Expr>> &&Arguments)
+    : FunctionName_(std::move(FunctionName)), Arguments_(std::move(Arguments)) {}
 
 void FunctionCall::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
+
+Identifier *FunctionCall::functionName() const { return FunctionName_.get(); }
 
 std::span<const std::unique_ptr<Expr>> FunctionCall::arguments() const { return Arguments_; }
 

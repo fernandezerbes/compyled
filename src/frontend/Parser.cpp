@@ -738,7 +738,10 @@ std::unique_ptr<ast::Expr> parsePrimary(lexer::Tokenizer &Tokenizer) {
     if (!isDelimiter(Token, lexer::DelimiterType::RightParenthesis)) {
       throw error::CompyledException("Expected ')' token", Token.Location);
     }
-    return std::make_unique<ast::FunctionCall>(std::move(Arguments));
+    assert(dynamic_cast<ast::Identifier *>(Atom.get()) && "Function name must be an identifier");
+    auto Identifier =
+        std::unique_ptr<ast::Identifier>(static_cast<ast::Identifier *>(Atom.release()));
+    return std::make_unique<ast::FunctionCall>(std::move(Identifier), std::move(Arguments));
   }
 
   return Atom;

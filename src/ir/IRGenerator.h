@@ -12,7 +12,6 @@
 #include <llvm/IR/Use.h>
 #include <llvm/IR/Value.h>
 #include <ostream>
-#include <unordered_map>
 
 namespace compyled::ir {
 
@@ -27,11 +26,11 @@ class IRGenerator : public ast::visitor::Visitor {
 
   const ast::Program *Program_;
   SymbolTableTy SymbolTable_;
-  ScopeTy GlobalScope_;
+  ScopeTy ModuleScope_;
   llvm::LLVMContext Context_;
   llvm::Module Module_;
   llvm::IRBuilder<> IRBuilder_;
-  std::unordered_map<std::string, NodeAndValue> ST_;
+  llvm::Function *MainFunction_;
   NodeAndValue LastValue_;
   bool ShouldLoad_;
 
@@ -39,6 +38,7 @@ class IRGenerator : public ast::visitor::Visitor {
   NodeAndValue evaluate(const ast::Expr *Expr);
   NodeAndValue evaluateAddress(const ast::Expr *Expr);
   llvm::Value *loadValue(llvm::Value *ValueAddr);
+  llvm::Function *makeMainFunction();
 
   // Keeps track of the end block of the current if stmt.
   llvm::BasicBlock *IfEndBlock_;
@@ -61,7 +61,7 @@ public:
   void visit(const ast::Identifier *Identifier) override;
   // void visit(const ast::Parameter *Parameter) override;
   void visit(const ast::FunctionDeclaration *FunctionDeclaration) override;
-  // void visit(const ast::FunctionCall *FunctionCall) override;
+  void visit(const ast::FunctionCall *FunctionCall) override;
   void visit(const ast::BinaryOperation *BinaryOperation) override;
   // void visit(const ast::UnaryOperation *UnaryOperation) override;
   // void visit(const ast::Augassign *Augassign) override;

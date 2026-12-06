@@ -5,6 +5,7 @@
 #include <llvm/ADT/ScopedHashTable.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/IR/Attributes.h>
+#include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
@@ -40,12 +41,11 @@ class IRGenerator : public ast::visitor::Visitor {
   void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);
   llvm::Function *makeMainFunction();
 
-  // Keeps track of the end block of the current if stmt.
-  llvm::BasicBlock *IfEndBlock_;
   // Emit code for the condition and taken block of an if or elif stmt.
-  void emitIfElse(const ast::Expr *Condition, const ast::Block *TakenBlock);
+  void emitIfThen(const ast::Expr *Condition, const ast::Block *TakenBlock, const bool HasElseStmt,
+                  llvm::BasicBlock *EndBB);
   // If a block in if/elif statements is not terminated, add a branch to the if-end block.
-  void jumpToIfEndBlockIfNotTerminated();
+  void branchIfCurrentBBNotTerminated(llvm::BasicBlock *EndBB);
 
 public:
   explicit IRGenerator(const ast::Program *Program);
@@ -70,7 +70,7 @@ public:
   // void visit(const ast::IfExpr *IfExpr) override;
   // void visit(const ast::Block *Block) override;
   void visit(const ast::IfStmt *IfStmt) override;
-  void visit(const ast::ElifStmt *ElifStmt) override;
+  // void visit(const ast::ElifStmt *ElifStmt) override;
   // void visit(const ast::ForStmt *ForStmt) override;
   // void visit(const ast::WhileStmt *WhileStmt) override;
   // void visit(const ast::GlobalStmt *GlobalStmt) override;

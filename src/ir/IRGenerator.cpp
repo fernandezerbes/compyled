@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <format>
 #include <llvm/ADT/ArrayRef.h>
+#include <llvm/ADT/Twine.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constant.h>
 #include <llvm/IR/Constants.h>
@@ -100,7 +101,7 @@ using namespace ast;
 IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), ModuleScope_(SymbolTable_), Context_(),
       Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_),
-      LastValue_(), ShouldLoad_(true) {
+      LastValue_(), ShouldLoad_(true), BreakTargetBB_(nullptr), ContinueTargetBB_(nullptr) {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -134,8 +135,8 @@ void IRGenerator::visit(const Value<types::BooleanType> *Value) {
 
 void IRGenerator::visit(const Identifier *Identifier) {
   auto [IdentifierNode, IdentifierAddr] = SymbolTable_.lookup(Identifier->name());
-  LastValue_ = {.Node = Identifier,
-                .Value = ShouldLoad_ ? loadValue(IdentifierAddr) : IdentifierAddr};
+  auto *Value = ShouldLoad_ ? loadValue(IdentifierAddr, Identifier->name()) : IdentifierAddr;
+  LastValue_ = {.Node = Identifier, .Value = Value};
 }
 
 // void IRGenerator::visit(const Parameter *Parameter) {}
@@ -237,12 +238,7 @@ void IRGenerator::visit(const Augassign *Augassign) {
 
 void IRGenerator::visit(const TypedAssignment *TypedAssignment) {
   auto *Identifier = static_cast<ast::Identifier *>(TypedAssignment->lhs());
-  auto *Function = IRBuilder_.GetInsertBlock()->getParent();
-  auto &EntryBlock = Function->getEntryBlock();
-  auto *VariableType = astToIrType(TypedAssignment->type()->get());
-  auto *AllocInst = IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr,
-                                            std::format("{}.addr", Identifier->name()));
-  SymbolTable_.insert(Identifier->name(), NodeAndValue{.Node = Identifier, .Value = AllocInst});
+  allocateVariable(Identifier, TypedAssignment->type()->get());
   auto [RhsNode, RhsValue] = evaluate(TypedAssignment->rhs());
   storeValue(TypedAssignment->lhs(), RhsValue);
 }
@@ -304,10 +300,60 @@ void IRGenerator::visit(const IfStmt *IfStmt) {
   IRBuilder_.SetInsertPoint(EndBB);
 }
 
-// void IRGenerator::visit(const ForStmt *ForStmt) {
-//   auto ForStmtScope = ScopeTy(SymbolTable_);
-//   Visitor::visit(ForStmt);
-// }
+void IRGenerator::visit(const ForStmt *ForStmt) {
+  allocateVariable(ForStmt->loopVariable(), lexer::BaseType::Integer);
+  auto *StartValue = ForStmt->start() ? evaluate(ForStmt->start()).Value : IRBuilder_.getInt64(0);
+  storeValue(ForStmt->loopVariable(), StartValue);
+  auto *Step = ForStmt->step() ? evaluate(ForStmt->step()).Value : IRBuilder_.getInt64(1);
+  auto *Stop = evaluate(ForStmt->stop()).Value;
+  auto *LoopVariableAddr = evaluateAddress(ForStmt->loopVariable()).Value;
+
+  auto *Function = IRBuilder_.GetInsertBlock()->getParent();
+  auto *ForCondBB = llvm::BasicBlock::Create(Context_, "for-cond", Function);
+  auto *ForBodyBB = llvm::BasicBlock::Create(Context_, "for-body", Function);
+  auto *ForIncBB = llvm::BasicBlock::Create(Context_, "for-inc", Function);
+
+  // Defer setting the parent of for-else and for-end so that they appear after the body blocks in
+  // the IR.
+  llvm::BasicBlock *ForElseBB = nullptr;
+  if (ForStmt->elseBlock()) {
+    ForElseBB = llvm::BasicBlock::Create(Context_, "for-else");
+  }
+  auto *ForEndBB = llvm::BasicBlock::Create(Context_, "for-end");
+  auto *NotTakenBB = ForElseBB ? ForElseBB : ForEndBB;
+  auto *PrevBreakTargetBB = BreakTargetBB_;
+  BreakTargetBB_ = ForEndBB;
+  auto *PrevContinueTargetBB = ContinueTargetBB_;
+  ContinueTargetBB_ = ForIncBB;
+
+  IRBuilder_.CreateBr(ForCondBB);
+  IRBuilder_.SetInsertPoint(ForCondBB);
+  auto *LoopVariableValue = loadValue(LoopVariableAddr, ForStmt->loopVariable()->name());
+  auto *ConditionValue = IRBuilder_.CreateICmpSLT(LoopVariableValue, Stop);
+  IRBuilder_.CreateCondBr(ConditionValue, ForBodyBB, NotTakenBB);
+
+  IRBuilder_.SetInsertPoint(ForBodyBB);
+  visitChild(ForStmt->block());
+  IRBuilder_.CreateBr(ForIncBB);
+
+  IRBuilder_.SetInsertPoint(ForIncBB);
+  LoopVariableValue = loadValue(LoopVariableAddr, ForStmt->loopVariable()->name());
+  LoopVariableValue = IRBuilder_.CreateAdd(LoopVariableValue, Step);
+  storeValue(ForStmt->loopVariable(), LoopVariableValue);
+  IRBuilder_.CreateBr(ForCondBB);
+
+  if (ForElseBB) {
+    Function->insert(Function->end(), ForElseBB);
+    IRBuilder_.SetInsertPoint(ForElseBB);
+    visitChild(ForStmt->elseBlock());
+    IRBuilder_.CreateBr(ForEndBB);
+  }
+
+  Function->insert(Function->end(), ForEndBB);
+  IRBuilder_.SetInsertPoint(ForEndBB);
+  BreakTargetBB_ = PrevBreakTargetBB;
+  ContinueTargetBB_ = PrevContinueTargetBB;
+}
 
 // void IRGenerator::visit(const WhileStmt *WhileStmt) {}
 
@@ -315,9 +361,11 @@ void IRGenerator::visit(const IfStmt *IfStmt) {
 //   // SymbolTable_.insertIntoScope(GlobalScope_)
 // }
 
-// void IRGenerator::visit(const ContinueStmt *ContinueStmt) {}
+void IRGenerator::visit(const ContinueStmt *ContinueStmt) {
+  IRBuilder_.CreateBr(ContinueTargetBB_);
+}
 
-// void IRGenerator::visit(const BreakStmt *BreakStmt) {}
+void IRGenerator::visit(const BreakStmt *BreakStmt) { IRBuilder_.CreateBr(BreakTargetBB_); }
 
 // void IRGenerator::visit(const PassStmt *PassStmt) {}
 
@@ -370,20 +418,30 @@ IRGenerator::NodeAndValue IRGenerator::evaluateAddress(const ast::Expr *Expr) {
   return LastValue_;
 }
 
-llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr) {
-  return IRBuilder_.CreateLoad(static_cast<llvm::AllocaInst *>(ValueAddr)->getAllocatedType(),
-                               ValueAddr, ValueAddr->getValueName());
+void IRGenerator::allocateVariable(const ast::Identifier *Identifier, const lexer::BaseType Type) {
+  auto *Function = IRBuilder_.GetInsertBlock()->getParent();
+  auto &EntryBlock = Function->getEntryBlock();
+  auto *VariableType = astToIrType(Type);
+  auto *AllocInst = IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr,
+                                            std::format("{}.addr", Identifier->name()));
+  SymbolTable_.insert(Identifier->name(), NodeAndValue{.Node = Identifier, .Value = AllocInst});
 }
 
-void IRGenerator::storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue) {
+llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr, const std::string_view Name) {
+  auto *ValueAlloc = static_cast<llvm::AllocaInst *>(ValueAddr);
+  return IRBuilder_.CreateLoad(ValueAlloc->getAllocatedType(), ValueAddr,
+                               /*isVolatile=*/false, Name);
+}
+
+void IRGenerator::storeValue(const ast::Expr *Lhs, llvm::Value *Value) {
   auto [LhsNode, LhsValue] = evaluateAddress(Lhs);
   auto *LhsAllocInst = static_cast<llvm::AllocaInst *>(LhsValue);
-  if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() && RhsValue->getType()->isIntegerTy()) {
-    RhsValue = IRBuilder_.CreateSIToFP(RhsValue, LhsAllocInst->getAllocatedType());
+  if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() && Value->getType()->isIntegerTy()) {
+    Value = IRBuilder_.CreateSIToFP(Value, LhsAllocInst->getAllocatedType());
   }
-  assert(LhsAllocInst->getAllocatedType() == RhsValue->getType() &&
+  assert(LhsAllocInst->getAllocatedType() == Value->getType() &&
          "Lhs and Rhs must have the same type");
-  IRBuilder_.CreateStore(RhsValue, LhsValue);
+  IRBuilder_.CreateStore(Value, LhsValue);
 }
 
 llvm::Function *IRGenerator::makeMainFunction() {

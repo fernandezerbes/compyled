@@ -33,11 +33,14 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::IRBuilder<> IRBuilder_;
   NodeAndValue LastValue_;
   bool ShouldLoad_;
+  llvm::BasicBlock *ContinueTargetBB_;
+  llvm::BasicBlock *BreakTargetBB_;
 
   llvm::Type *astToIrType(const lexer::BaseType Type);
   NodeAndValue evaluate(const ast::Expr *Expr);
   NodeAndValue evaluateAddress(const ast::Expr *Expr);
-  llvm::Value *loadValue(llvm::Value *ValueAddr);
+  void allocateVariable(const ast::Identifier *Identifier, const lexer::BaseType Type);
+  llvm::Value *loadValue(llvm::Value *ValueAddr, const std::string_view Name);
   void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);
   llvm::Function *makeMainFunction();
   llvm::Value *createBinaryOperation(llvm::Value *Lhs, llvm::Value *Rhs,
@@ -73,11 +76,11 @@ public:
   // void visit(const ast::Block *Block) override;
   void visit(const ast::IfStmt *IfStmt) override;
   // void visit(const ast::ElifStmt *ElifStmt) override;
-  // void visit(const ast::ForStmt *ForStmt) override;
+  void visit(const ast::ForStmt *ForStmt) override;
   // void visit(const ast::WhileStmt *WhileStmt) override;
   // void visit(const ast::GlobalStmt *GlobalStmt) override;
-  // void visit(const ast::ContinueStmt *ContinueStmt) override;
-  // void visit(const ast::BreakStmt *BreakStmt) override;
+  void visit(const ast::ContinueStmt *ContinueStmt) override;
+  void visit(const ast::BreakStmt *BreakStmt) override;
   // void visit(const ast::PassStmt *PassStmt) override;
   void visit(const ast::ReturnStmt *ReturnStmt) override;
   void visit(const ast::Program *Program) override;

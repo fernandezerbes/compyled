@@ -40,6 +40,8 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::Value *loadValue(llvm::Value *ValueAddr);
   void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);
   llvm::Function *makeMainFunction();
+  llvm::Value *createBinaryOperation(llvm::Value *Lhs, llvm::Value *Rhs,
+                                     const lexer::OperatorType Operator);
 
   // Emit code for the condition and taken block of an if or elif stmt.
   void emitIfThen(const ast::Expr *Condition, const ast::Block *TakenBlock, const bool HasElseStmt,
@@ -64,7 +66,7 @@ public:
   void visit(const ast::FunctionCall *FunctionCall) override;
   void visit(const ast::BinaryOperation *BinaryOperation) override;
   // void visit(const ast::UnaryOperation *UnaryOperation) override;
-  // void visit(const ast::Augassign *Augassign) override;
+  void visit(const ast::Augassign *Augassign) override;
   void visit(const ast::TypedAssignment *TypedAssignment) override;
   void visit(const ast::Assignment *Assignment) override;
   // void visit(const ast::IfExpr *IfExpr) override;

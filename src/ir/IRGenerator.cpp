@@ -446,9 +446,10 @@ i.e. they don't jump to the end.
 after block1-3.
 */
 void IRGenerator::visit(const IfStmt *IfStmt) {
-  auto *ConditionBlock = IRBuilder_.GetInsertBlock();
-  // Create the end BB unparented. If we set the parent here, the end block will appear earlier in
-  // the IR, which is valid but less readable.
+  auto *Function = IRBuilder_.GetInsertBlock()->getParent();
+  // Create the end BB unparented and set it at the end of the if-stmt.
+  // If we set the parent now, the end block will appear earlier in the IR, which is valid but less
+  // readable.
   auto *EndBB = llvm::BasicBlock::Create(Context_, "if-end");
 
   auto HasElifOrElse = !IfStmt->elifStmts().empty() || IfStmt->elseBlock();
@@ -464,7 +465,6 @@ void IRGenerator::visit(const IfStmt *IfStmt) {
     branchIfCurrentBBNotTerminated(EndBB);
   }
 
-  auto *Function = ConditionBlock->getParent();
   Function->insert(Function->end(), EndBB);
   IRBuilder_.SetInsertPoint(EndBB);
 }

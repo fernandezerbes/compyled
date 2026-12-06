@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <format>
 #include <llvm/ADT/ArrayRef.h>
+#include <llvm/ADT/StringRef.h>
 #include <llvm/ADT/Twine.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constant.h>
@@ -55,24 +56,28 @@ ConsistentValues makeConsistentValuesForArithmeticOp(llvm::Value *Lhs, llvm::Val
   if (Lhs->getType()->isIntegerTy() && Rhs->getType()->isIntegerTy()) {
     Result.anyFloat = false;
     if (Lhs->getType()->isIntegerTy(BOOLEAN_WIDTH) && Rhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      Result.Lhs = IRBuilder.CreateZExt(Lhs, Rhs->getType(), Lhs->getName(), /*IsNonNeg=*/true);
+      Result.Lhs =
+          IRBuilder.CreateZExt(Lhs, Rhs->getType(), Lhs->getName() + ".zext", /*IsNonNeg=*/true);
     } else if (Lhs->getType()->isIntegerTy(INTEGER_WIDTH) &&
                Rhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Result.Rhs = IRBuilder.CreateZExt(Rhs, Lhs->getType(), Rhs->getName(), /*IsNonNeg=*/true);
+      Result.Rhs =
+          IRBuilder.CreateZExt(Rhs, Lhs->getType(), Rhs->getName() + ".zext", /*IsNonNeg=*/true);
     }
   } else if (Lhs->getType()->isFloatingPointTy()) {
     if (Rhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      Result.Rhs = IRBuilder.CreateSIToFP(Rhs, Lhs->getType());
+      Result.Rhs = IRBuilder.CreateSIToFP(Rhs, Lhs->getType(), Rhs->getName() + ".fp");
     } else if (Rhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Result.Rhs = IRBuilder.CreateUIToFP(Rhs, Lhs->getType(), Rhs->getName(), /*IsNonNeg=*/true);
+      Result.Rhs =
+          IRBuilder.CreateUIToFP(Rhs, Lhs->getType(), Rhs->getName() + ".fp", /*IsNonNeg=*/true);
     } else {
       assert(false && "Unsupported Rhs type.");
     }
   } else if (Rhs->getType()->isFloatingPointTy()) {
     if (Lhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      Result.Lhs = IRBuilder.CreateSIToFP(Lhs, Rhs->getType());
+      Result.Lhs = IRBuilder.CreateSIToFP(Lhs, Rhs->getType(), Lhs->getName() + ".fp");
     } else if (Lhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Result.Lhs = IRBuilder.CreateUIToFP(Lhs, Rhs->getType(), Lhs->getName(), /*IsNonNeg=*/true);
+      Result.Lhs =
+          IRBuilder.CreateUIToFP(Lhs, Rhs->getType(), Lhs->getName() + ".fp", /*IsNonNeg=*/true);
     } else {
       assert(false && "Unsupported Lhs type.");
     }
@@ -86,10 +91,12 @@ ConsistentValues makeConsistentValuesForFloatOp(llvm::Value *Lhs, llvm::Value *R
                                                 llvm::IRBuilder<> &IRBuilder) {
   auto Result = ConsistentValues{.Lhs = Lhs, .Rhs = Rhs, .anyFloat = true};
   if (Lhs->getType()->isIntegerTy()) {
-    Result.Lhs = IRBuilder.CreateSIToFP(Rhs, llvm::Type::getDoubleTy(IRBuilder.getContext()));
+    Result.Lhs = IRBuilder.CreateSIToFP(Lhs, llvm::Type::getDoubleTy(IRBuilder.getContext()),
+                                        Lhs->getName() + ".fp");
   }
   if (Rhs->getType()->isIntegerTy()) {
-    Result.Rhs = IRBuilder.CreateSIToFP(Rhs, llvm::Type::getDoubleTy(IRBuilder.getContext()));
+    Result.Rhs = IRBuilder.CreateSIToFP(Rhs, llvm::Type::getDoubleTy(IRBuilder.getContext()),
+                                        Lhs->getName() + ".fp");
   }
   return Result;
 }
@@ -160,7 +167,7 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
                                {.Node = FunctionDeclaration, .Value = Function});
 
   auto *EntryBB =
-      llvm::BasicBlock::Create(Context_, std::format("{}-entry", FunctionName), Function);
+      llvm::BasicBlock::Create(Context_, llvm::StringRef(FunctionName) + ".entry", Function);
   IRBuilder_.SetInsertPoint(EntryBB);
 
   for (const auto &[index, Parameter] : FunctionDeclaration->parameters() | std::views::enumerate) {
@@ -168,7 +175,7 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
     const auto &ParameterName = Parameter->name()->name();
     Argument->setName(ParameterName);
     auto *AllocInst = IRBuilder_.CreateAlloca(ParamTypes[index], /*ArraySize=*/nullptr,
-                                              std::format("{}.addr", ParameterName));
+                                              llvm::StringRef(ParameterName) + ".addr");
     SymbolTable_.insert(ParameterName, NodeAndValue{.Node = Parameter.get(), .Value = AllocInst});
     IRBuilder_.CreateStore(Argument, AllocInst);
   }
@@ -206,7 +213,7 @@ void IRGenerator::visit(const FunctionCall *FunctionCall) {
     }
   }
   IRBuilder_.CreateCall(static_cast<llvm::Function *>(FunctionValue)->getFunctionType(),
-                        FunctionValue, Args, std::format("{}.ret", FunctionName));
+                        FunctionValue, Args, llvm::StringRef(FunctionName) + ".call");
 }
 
 void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
@@ -255,7 +262,7 @@ void IRGenerator::visit(const Assignment *Assignment) {
 // void IRGenerator::visit(const Block *Block) {}
 
 /*
-For an if-elif-else stmt like the following
+For an if.elif.else stmt like the following
 
 ```python
 if cond1:
@@ -278,10 +285,10 @@ after block1-3.
 */
 void IRGenerator::visit(const IfStmt *IfStmt) {
   auto *Function = IRBuilder_.GetInsertBlock()->getParent();
-  // Create the end BB unparented and set it at the end of the if-stmt.
+  // Create the end BB unparented and set it at the end of the if.stmt.
   // If we set the parent now, the end block will appear earlier in the IR, which is valid but less
   // readable.
-  auto *EndBB = llvm::BasicBlock::Create(Context_, "if-end");
+  auto *EndBB = llvm::BasicBlock::Create(Context_, "if.end");
 
   auto HasElifOrElse = !IfStmt->elifStmts().empty() || IfStmt->elseBlock();
   emitIfThen(IfStmt->condition(), IfStmt->ifBlock(), HasElifOrElse, EndBB);
@@ -309,17 +316,17 @@ void IRGenerator::visit(const ForStmt *ForStmt) {
   auto *LoopVariableAddr = evaluateAddress(ForStmt->loopVariable()).Value;
 
   auto *Function = IRBuilder_.GetInsertBlock()->getParent();
-  auto *ForCondBB = llvm::BasicBlock::Create(Context_, "for-cond", Function);
-  auto *ForBodyBB = llvm::BasicBlock::Create(Context_, "for-body", Function);
-  auto *ForIncBB = llvm::BasicBlock::Create(Context_, "for-inc", Function);
+  auto *ForCondBB = llvm::BasicBlock::Create(Context_, "for.cond", Function);
+  auto *ForBodyBB = llvm::BasicBlock::Create(Context_, "for.body", Function);
+  auto *ForIncBB = llvm::BasicBlock::Create(Context_, "for.inc", Function);
 
-  // Defer setting the parent of for-else and for-end so that they appear after the body blocks in
+  // Defer setting the parent of for.else and for.end so that they appear after the body blocks in
   // the IR.
   llvm::BasicBlock *ForElseBB = nullptr;
   if (ForStmt->elseBlock()) {
-    ForElseBB = llvm::BasicBlock::Create(Context_, "for-else");
+    ForElseBB = llvm::BasicBlock::Create(Context_, "for.else");
   }
-  auto *ForEndBB = llvm::BasicBlock::Create(Context_, "for-end");
+  auto *ForEndBB = llvm::BasicBlock::Create(Context_, "for.end");
   auto *NotTakenBB = ForElseBB ? ForElseBB : ForEndBB;
   auto *PrevBreakTargetBB = BreakTargetBB_;
   BreakTargetBB_ = ForEndBB;
@@ -329,7 +336,7 @@ void IRGenerator::visit(const ForStmt *ForStmt) {
   IRBuilder_.CreateBr(ForCondBB);
   IRBuilder_.SetInsertPoint(ForCondBB);
   auto *LoopVariableValue = loadValue(LoopVariableAddr, ForStmt->loopVariable()->name());
-  auto *ConditionValue = IRBuilder_.CreateICmpSLT(LoopVariableValue, Stop);
+  auto *ConditionValue = IRBuilder_.CreateICmpSLT(LoopVariableValue, Stop, "cmp");
   IRBuilder_.CreateCondBr(ConditionValue, ForBodyBB, NotTakenBB);
 
   IRBuilder_.SetInsertPoint(ForBodyBB);
@@ -338,7 +345,7 @@ void IRGenerator::visit(const ForStmt *ForStmt) {
 
   IRBuilder_.SetInsertPoint(ForIncBB);
   LoopVariableValue = loadValue(LoopVariableAddr, ForStmt->loopVariable()->name());
-  LoopVariableValue = IRBuilder_.CreateAdd(LoopVariableValue, Step);
+  LoopVariableValue = IRBuilder_.CreateAdd(LoopVariableValue, Step, "inc");
   storeValue(ForStmt->loopVariable(), LoopVariableValue);
   IRBuilder_.CreateBr(ForCondBB);
 
@@ -423,7 +430,7 @@ void IRGenerator::allocateVariable(const ast::Identifier *Identifier, const lexe
   auto &EntryBlock = Function->getEntryBlock();
   auto *VariableType = astToIrType(Type);
   auto *AllocInst = IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr,
-                                            std::format("{}.addr", Identifier->name()));
+                                            llvm::StringRef(Identifier->name()) + ".addr");
   SymbolTable_.insert(Identifier->name(), NodeAndValue{.Node = Identifier, .Value = AllocInst});
 }
 
@@ -437,7 +444,8 @@ void IRGenerator::storeValue(const ast::Expr *Lhs, llvm::Value *Value) {
   auto [LhsNode, LhsValue] = evaluateAddress(Lhs);
   auto *LhsAllocInst = static_cast<llvm::AllocaInst *>(LhsValue);
   if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() && Value->getType()->isIntegerTy()) {
-    Value = IRBuilder_.CreateSIToFP(Value, LhsAllocInst->getAllocatedType());
+    Value =
+        IRBuilder_.CreateSIToFP(Value, LhsAllocInst->getAllocatedType(), Value->getName() + ".fp");
   }
   assert(LhsAllocInst->getAllocatedType() == Value->getType() &&
          "Lhs and Rhs must have the same type");
@@ -452,7 +460,7 @@ llvm::Function *IRGenerator::makeMainFunction() {
       FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
   SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, {.Node = Program_, .Value = Function});
   auto *EntryBB =
-      llvm::BasicBlock::Create(Context_, std::format("{}-entry", FunctionName), Function);
+      llvm::BasicBlock::Create(Context_, llvm::StringRef(FunctionName) + ".entry", Function);
   IRBuilder_.SetInsertPoint(EntryBB);
   return Function;
 }
@@ -466,35 +474,35 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
   case lexer::OperatorType::BitwiseAnd: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     assert(!ConsistentValues.anyFloat && "Both operands to bitwise and must be integer types");
-    Value = IRBuilder_.CreateAnd(ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateAnd(ConsistentValues.Lhs, ConsistentValues.Rhs, "and");
     break;
   }
   case lexer::OperatorType::AugassignBitwiseOr:
   case lexer::OperatorType::BitwiseOr: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     assert(!ConsistentValues.anyFloat && "Both operands to bitwise or must be integer types");
-    Value = IRBuilder_.CreateOr(ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateOr(ConsistentValues.Lhs, ConsistentValues.Rhs, "or");
     break;
   }
   case lexer::OperatorType::AugassignBitwiseXor:
   case lexer::OperatorType::BitwiseXor: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     assert(!ConsistentValues.anyFloat && "Both operands to bitwise xor must be integer types");
-    Value = IRBuilder_.CreateXor(ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateXor(ConsistentValues.Lhs, ConsistentValues.Rhs, "xor");
     break;
   }
   case lexer::OperatorType::AugassignLeftShift:
   case lexer::OperatorType::LeftShift: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     assert(!ConsistentValues.anyFloat && "Both operands to bitwise xor must be integer types");
-    Value = IRBuilder_.CreateShl(ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateShl(ConsistentValues.Lhs, ConsistentValues.Rhs, "shl");
     break;
   }
   case lexer::OperatorType::AugassignRightShift:
   case lexer::OperatorType::RightShift: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     assert(!ConsistentValues.anyFloat && "Both operands to bitwise xor must be integer types");
-    Value = IRBuilder_.CreateAShr(ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateAShr(ConsistentValues.Lhs, ConsistentValues.Rhs, "shr");
     break;
   }
   // Comparison of floats must be ordered: if any operand is NaN the result is False, as per
@@ -503,56 +511,56 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Pred = ConsistentValues.anyFloat ? llvm::CmpInst::Predicate::FCMP_OLE
                                                 : llvm::CmpInst::Predicate::ICMP_SLE;
-    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs, "cmp");
     break;
   }
   case lexer::OperatorType::GreaterOrEqual: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Pred = ConsistentValues.anyFloat ? llvm::CmpInst::Predicate::FCMP_OGE
                                                 : llvm::CmpInst::Predicate::ICMP_SGE;
-    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs, "cmp");
     break;
   }
   case lexer::OperatorType::Less: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Pred = ConsistentValues.anyFloat ? llvm::CmpInst::Predicate::FCMP_OLT
                                                 : llvm::CmpInst::Predicate::ICMP_SLT;
-    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs, "cmp");
     break;
   }
   case lexer::OperatorType::Greater: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Pred = ConsistentValues.anyFloat ? llvm::CmpInst::Predicate::FCMP_OGT
                                                 : llvm::CmpInst::Predicate::ICMP_SGT;
-    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs, "cmp");
     break;
   }
   case lexer::OperatorType::Equal: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Pred = ConsistentValues.anyFloat ? llvm::CmpInst::Predicate::FCMP_OEQ
                                                 : llvm::CmpInst::Predicate::ICMP_EQ;
-    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs, "cmp");
     break;
   }
   case lexer::OperatorType::NotEqual: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Pred = ConsistentValues.anyFloat ? llvm::CmpInst::Predicate::FCMP_ONE
                                                 : llvm::CmpInst::Predicate::ICMP_NE;
-    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateCmp(Pred, ConsistentValues.Lhs, ConsistentValues.Rhs, "cmp");
     break;
   }
   case lexer::OperatorType::AugassignAdd:
   case lexer::OperatorType::Add: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Op = ConsistentValues.anyFloat ? llvm::Instruction::FAdd : llvm::Instruction::Add;
-    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs, "add");
     break;
   }
   case lexer::OperatorType::AugassignSubtract:
   case lexer::OperatorType::Subtract: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Op = ConsistentValues.anyFloat ? llvm::Instruction::FSub : llvm::Instruction::Sub;
-    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs, "sub");
     break;
   }
   case lexer::OperatorType::AugassignExponentiate:
@@ -561,18 +569,22 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
     // So, if we have an integral base we cast to a double first.
     llvm::Value *Base = LhsValue;
     if (LhsValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      Base = IRBuilder_.CreateSIToFP(LhsValue, llvm::Type::getDoubleTy(Context_));
+      Base = IRBuilder_.CreateSIToFP(LhsValue, llvm::Type::getDoubleTy(Context_),
+                                     LhsValue->getName() + ".fp");
     } else if (LhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Base = IRBuilder_.CreateZExt(LhsValue, llvm::Type::getDoubleTy(Context_), LhsValue->getName(),
+      Base = IRBuilder_.CreateZExt(LhsValue, llvm::Type::getDoubleTy(Context_),
+                                   LhsValue->getName() + ".ext",
                                    /*IsNonNeg=*/true);
     }
 
     if (RhsValue->getType()->isIntegerTy()) {
       // See https://llvm.org/docs/LangRef.html#llvm-powi-intrinsic
-      Value = IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::powi, {Base, RhsValue});
+      Value = IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::powi, {Base, RhsValue},
+                                         /*FMFSource=*/{}, "pow");
     } else {
       // See https://llvm.org/docs/LangRef.html#llvm-pow-intrinsic
-      Value = IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::pow, {Base, RhsValue});
+      Value = IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::pow, {Base, RhsValue},
+                                         /*FMFSource=*/{}, "pow");
     }
 
     if (LhsValue->getType()->isIntegerTy() && RhsValue->getType()->isIntegerTy()) {
@@ -580,7 +592,7 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
       // per Python semantics. Therefore, we do a cast here to the original type of the Lhs.
       // Even if the Lhs is a boolean (int1) type this is enough, because the result of a boolean to
       // the power of any integral exponent will be 0 or 1, which fits in a boolean.
-      Value = IRBuilder_.CreateFPToSI(Value, LhsValue->getType());
+      Value = IRBuilder_.CreateFPToSI(Value, LhsValue->getType(), Value->getName() + ".si");
     }
     break;
   }
@@ -588,7 +600,7 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
   case lexer::OperatorType::Multiply: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Op = ConsistentValues.anyFloat ? llvm::Instruction::FMul : llvm::Instruction::Mul;
-    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs, "mul");
     break;
   }
   case lexer::OperatorType::AugassignIntegerDivide:
@@ -598,28 +610,29 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
       // When any of the left and right values are floats, the integer division in python behaves
       // like lhs // rhs == (lhs - lhs % rhs) / rhs. We emulate that behavior by generating
       // instructions for the expression on the right.
-      auto *Modulo = IRBuilder_.CreateFRem(ConsistentValues.Lhs, ConsistentValues.Rhs);
-      auto *Subtraction = IRBuilder_.CreateFSub(ConsistentValues.Lhs, Modulo);
-      Value = IRBuilder_.CreateFDiv(Subtraction, ConsistentValues.Rhs);
+      auto *Modulo = IRBuilder_.CreateFRem(ConsistentValues.Lhs, ConsistentValues.Rhs, "div.mod");
+      auto *Subtraction = IRBuilder_.CreateFSub(ConsistentValues.Lhs, Modulo, "div.sub");
+      Value = IRBuilder_.CreateFDiv(Subtraction, ConsistentValues.Rhs, "div");
     } else {
       // Both are integers, just use normal integer division.
-      Value = IRBuilder_.CreateSDiv(ConsistentValues.Lhs, ConsistentValues.Rhs);
+      Value = IRBuilder_.CreateSDiv(ConsistentValues.Lhs, ConsistentValues.Rhs, "div");
     }
     break;
   }
   case lexer::OperatorType::AugassignFloatDivide:
   case lexer::OperatorType::FloatDivide: {
     auto ConsistentValues = makeConsistentValuesForFloatOp(LhsValue, RhsValue, IRBuilder_);
-    Value = IRBuilder_.CreateFDiv(ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateFDiv(ConsistentValues.Lhs, ConsistentValues.Rhs, "div");
     break;
   }
   case lexer::OperatorType::AugassignModulo:
   case lexer::OperatorType::Modulo: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
     const auto Op = ConsistentValues.anyFloat ? llvm::Instruction::FRem : llvm::Instruction::SRem;
-    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs);
+    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs, "mod");
     break;
   }
+  // TODO: Implement
   case lexer::OperatorType::LogicalAnd:
   case lexer::OperatorType::LogicalOr:
   default:
@@ -633,10 +646,10 @@ void IRGenerator::emitIfThen(const Expr *Condition, const Block *TakenBlock, con
                              llvm::BasicBlock *EndBB) {
   auto *ConditionBlock = IRBuilder_.GetInsertBlock();
   auto [ConditionNode, ConditionValue] = evaluate(Condition);
-  auto *TakenBB = llvm::BasicBlock::Create(Context_, "if-then", ConditionBlock->getParent());
+  auto *TakenBB = llvm::BasicBlock::Create(Context_, "if.then", ConditionBlock->getParent());
   auto *NotTakenBB = EndBB;
   if (HasElseStmt) {
-    NotTakenBB = llvm::BasicBlock::Create(Context_, "if-else", ConditionBlock->getParent());
+    NotTakenBB = llvm::BasicBlock::Create(Context_, "if.else", ConditionBlock->getParent());
   }
   IRBuilder_.CreateCondBr(ConditionValue, TakenBB, NotTakenBB);
 

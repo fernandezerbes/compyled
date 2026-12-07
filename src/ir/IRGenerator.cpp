@@ -138,15 +138,11 @@ void IRGenerator::visit(const Value<types::BooleanType> *Value) {
   LastValue_ = {.Node = Value, .Value = IRBuilder_.getInt1(Value->get())};
 }
 
-// void IRGenerator::visit(const ValueType *ValueType) {}
-
 void IRGenerator::visit(const Identifier *Identifier) {
   auto [IdentifierNode, IdentifierAddr] = SymbolTable_.lookup(Identifier->name());
   auto *Value = ShouldLoad_ ? loadValue(IdentifierAddr, Identifier->name()) : IdentifierAddr;
   LastValue_ = {.Node = Identifier, .Value = Value};
 }
-
-// void IRGenerator::visit(const Parameter *Parameter) {}
 
 void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
   auto *StartInsertionPoint = IRBuilder_.GetInsertBlock();
@@ -292,8 +288,6 @@ void IRGenerator::visit(const Assignment *Assignment) {
 }
 
 // void IRGenerator::visit(const IfExpr *IfExpr) {}
-
-// void IRGenerator::visit(const Block *Block) {}
 
 /*
 For an if.elif.else stmt like the following
@@ -445,8 +439,6 @@ void IRGenerator::visit(const ContinueStmt *ContinueStmt) {
 }
 
 void IRGenerator::visit(const BreakStmt *BreakStmt) { IRBuilder_.CreateBr(BreakTargetBB_); }
-
-// void IRGenerator::visit(const PassStmt *PassStmt) {}
 
 void IRGenerator::visit(const ReturnStmt *ReturnStmt) {
   if (ReturnStmt->expression()) {

@@ -62,9 +62,7 @@ public:
   void visit(const ast::Value<types::IntegerType> *Value) override;
   void visit(const ast::Value<types::FloatType> *Value) override;
   void visit(const ast::Value<types::BooleanType> *Value) override;
-  // void visit(const ast::ValueType *ValueType) override;
   void visit(const ast::Identifier *Identifier) override;
-  // void visit(const ast::Parameter *Parameter) override;
   void visit(const ast::FunctionDeclaration *FunctionDeclaration) override;
   void visit(const ast::FunctionCall *FunctionCall) override;
   void visit(const ast::BinaryOperation *BinaryOperation) override;
@@ -72,16 +70,13 @@ public:
   void visit(const ast::Augassign *Augassign) override;
   void visit(const ast::TypedAssignment *TypedAssignment) override;
   void visit(const ast::Assignment *Assignment) override;
-  // void visit(const ast::IfExpr *IfExpr) override;
-  // void visit(const ast::Block *Block) override;
+  void visit(const ast::IfExpr *IfExpr) override;
   void visit(const ast::IfStmt *IfStmt) override;
-  // void visit(const ast::ElifStmt *ElifStmt) override;
   void visit(const ast::ForStmt *ForStmt) override;
   void visit(const ast::WhileStmt *WhileStmt) override;
   // void visit(const ast::GlobalStmt *GlobalStmt) override;
   void visit(const ast::ContinueStmt *ContinueStmt) override;
   void visit(const ast::BreakStmt *BreakStmt) override;
-  // void visit(const ast::PassStmt *PassStmt) override;
   void visit(const ast::ReturnStmt *ReturnStmt) override;
   void visit(const ast::Program *Program) override;
 };

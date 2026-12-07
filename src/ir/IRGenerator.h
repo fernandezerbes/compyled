@@ -68,7 +68,7 @@ public:
   void visit(const ast::FunctionDeclaration *FunctionDeclaration) override;
   void visit(const ast::FunctionCall *FunctionCall) override;
   void visit(const ast::BinaryOperation *BinaryOperation) override;
-  // void visit(const ast::UnaryOperation *UnaryOperation) override;
+  void visit(const ast::UnaryOperation *UnaryOperation) override;
   void visit(const ast::Augassign *Augassign) override;
   void visit(const ast::TypedAssignment *TypedAssignment) override;
   void visit(const ast::Assignment *Assignment) override;

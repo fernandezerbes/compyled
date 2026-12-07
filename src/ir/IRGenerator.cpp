@@ -223,16 +223,50 @@ void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
   LastValue_.Value = createBinaryOperation(LhsValue, RhsValue, BinaryOperation->operatorType());
 }
 
-// void IRGenerator::visit(const UnaryOperation *UnaryOperation) {
-//   switch (UnaryOperation->operatorType()) {
-//   case lexer::OperatorType::BitwiseInvert:
-//   case lexer::OperatorType::Add:
-//   case lexer::OperatorType::Subtract:
-//   case lexer::OperatorType::LogicalNot:
-//   default:
-//     throw std::runtime_error("Invalid unary operator type");
-//   }
-// }
+void IRGenerator::visit(const UnaryOperation *UnaryOperation) {
+  auto [RhsNode, RhsValue] = evaluate(UnaryOperation->rhs());
+  LastValue_ = {.Node = UnaryOperation};
+
+  switch (UnaryOperation->operatorType()) {
+  case lexer::OperatorType::BitwiseInvert: {
+    assert(RhsValue->getType()->isIntegerTy() && "Bitwise inversion needs an integral type");
+    LastValue_.Value = IRBuilder_.CreateNot(RhsValue, RhsValue->getName() + ".inv");
+    break;
+  }
+  case lexer::OperatorType::Add: {
+    LastValue_.Value = RhsValue;
+    break;
+  }
+  case lexer::OperatorType::Subtract: {
+    llvm::Twine Name = RhsValue->getName() + ".neg";
+    if (RhsValue->getType()->isFloatingPointTy()) {
+      LastValue_.Value = IRBuilder_.CreateFNeg(RhsValue, Name);
+    } else {
+      LastValue_.Value =
+          IRBuilder_.CreateSub(llvm::ConstantInt::get(RhsValue->getType(), 0), RhsValue, Name);
+    }
+    break;
+  }
+  case lexer::OperatorType::LogicalNot: {
+    // Python semantics for logical not:
+    // x > 0 -> False
+    // x == 0 -> True
+    // x < 0 -> False
+    llvm::Twine Name = RhsValue->getName() + ".not";
+    if (RhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+      LastValue_.Value = IRBuilder_.CreateNot(RhsValue, Name);
+    } else if (RhsValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
+      LastValue_.Value = IRBuilder_.CreateICmpEQ(RhsValue, IRBuilder_.getInt64(0), Name);
+    } else {
+      LastValue_.Value =
+          IRBuilder_.CreateFCmpUEQ(RhsValue, llvm::ConstantFP::get(RhsValue->getType(), 0.0), Name);
+    }
+    break;
+  }
+  default:
+    throw std::runtime_error("Invalid unary operator type");
+  }
+}
 
 void IRGenerator::visit(const Augassign *Augassign) {
   auto [LhsNode, LhsValue] = evaluate(Augassign->lhs());

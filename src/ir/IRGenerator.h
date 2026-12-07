@@ -36,8 +36,6 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::Type *astToIrType(const lexer::BaseType Type);
   llvm::Value *evaluate(const ast::Expr *Expr);
   llvm::Value *evaluateAddress(const ast::Expr *Expr);
-  void allocateVariable(const ast::Identifier *Identifier, const std::string_view Name,
-                        const lexer::BaseType Type);
   void allocateVariable(const std::string_view Name, llvm::Type *VariableType);
   llvm::Value *loadValue(llvm::Value *ValueAddr, const std::string_view Name);
   void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);

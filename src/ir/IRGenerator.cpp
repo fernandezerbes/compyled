@@ -272,7 +272,7 @@ void IRGenerator::visit(const Augassign *Augassign) {
 
 void IRGenerator::visit(const TypedAssignment *TypedAssignment) {
   auto *Identifier = static_cast<ast::Identifier *>(TypedAssignment->lhs());
-  allocateVariable(Identifier, Identifier->name(), TypedAssignment->type()->get());
+  allocateVariable(Identifier->name(), astToIrType(TypedAssignment->type()->get()));
   auto *RhsValue = evaluate(TypedAssignment->rhs());
   storeValue(TypedAssignment->lhs(), RhsValue);
 }
@@ -382,7 +382,7 @@ void IRGenerator::visit(const IfStmt *IfStmt) {
 
 void IRGenerator::visit(const ForStmt *ForStmt) {
   auto *LoopVariable = ForStmt->loopVariable();
-  allocateVariable(LoopVariable, LoopVariable->name(), lexer::BaseType::Integer);
+  allocateVariable(LoopVariable->name(), llvm::Type::getInt64Ty(Context_));
   auto *StartValue = ForStmt->start() ? evaluate(ForStmt->start()) : IRBuilder_.getInt64(0);
   storeValue(ForStmt->loopVariable(), StartValue);
   auto *Step = ForStmt->step() ? evaluate(ForStmt->step()) : IRBuilder_.getInt64(1);
@@ -533,16 +533,6 @@ llvm::Value *IRGenerator::evaluateAddress(const ast::Expr *Expr) {
   evaluate(Expr);
   ShouldLoad_ = true;
   return LastValue_;
-}
-
-void IRGenerator::allocateVariable(const ast::Identifier *Identifier, const std::string_view Name,
-                                   const lexer::BaseType Type) {
-  auto *VariableType = astToIrType(Type);
-  auto *Function = IRBuilder_.GetInsertBlock()->getParent();
-  auto &EntryBlock = Function->getEntryBlock();
-  auto *AllocInst =
-      IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr, llvm::StringRef(Name) + ".addr");
-  SymbolTable_.insert(Name, AllocInst);
 }
 
 void IRGenerator::allocateVariable(const std::string_view Name, llvm::Type *VariableType) {

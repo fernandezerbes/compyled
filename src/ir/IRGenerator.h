@@ -13,16 +13,12 @@
 #include <llvm/IR/Use.h>
 #include <llvm/IR/Value.h>
 #include <ostream>
+#include <unordered_map>
 
 namespace compyled::ir {
 
 class IRGenerator : public ast::visitor::Visitor {
-  struct NodeAndValue {
-    const ast::ASTNode *Node;
-    llvm::Value *Value;
-  };
-
-  using SymbolTableTy = llvm::ScopedHashTable<llvm::StringRef, NodeAndValue>;
+  using SymbolTableTy = llvm::ScopedHashTable<llvm::StringRef, llvm::Value *>;
   using ScopeTy = SymbolTableTy::ScopeTy;
 
   const ast::Program *Program_;
@@ -31,14 +27,15 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::LLVMContext Context_;
   llvm::Module Module_;
   llvm::IRBuilder<> IRBuilder_;
-  NodeAndValue LastValue_;
+  std::unordered_map<const llvm::Function *, const ast::FunctionDeclaration *> LLVMToASTFunction_;
+  llvm::Value *LastValue_;
   bool ShouldLoad_;
   llvm::BasicBlock *ContinueTargetBB_;
   llvm::BasicBlock *BreakTargetBB_;
 
   llvm::Type *astToIrType(const lexer::BaseType Type);
-  NodeAndValue evaluate(const ast::Expr *Expr);
-  NodeAndValue evaluateAddress(const ast::Expr *Expr);
+  llvm::Value *evaluate(const ast::Expr *Expr);
+  llvm::Value *evaluateAddress(const ast::Expr *Expr);
   void allocateVariable(const ast::Identifier *Identifier, const std::string_view Name,
                         const lexer::BaseType Type);
   void allocateVariable(const std::string_view Name, llvm::Type *VariableType);

@@ -109,7 +109,8 @@ using namespace ast;
 IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), ModuleScope_(SymbolTable_), Context_(),
       Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_),
-      LastValue_(), ShouldLoad_(true), BreakTargetBB_(nullptr), ContinueTargetBB_(nullptr) {
+      LLVMToASTFunction_(), LastValue_(), ShouldLoad_(true), BreakTargetBB_(nullptr),
+      ContinueTargetBB_(nullptr) {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -127,22 +128,21 @@ void IRGenerator::printIR(std::ostream &OStream) const {
 }
 
 void IRGenerator::visit(const Value<types::IntegerType> *Value) {
-  LastValue_ = {.Node = Value, .Value = IRBuilder_.getInt64(Value->get())};
+  LastValue_ = IRBuilder_.getInt64(Value->get());
 }
 
 void IRGenerator::visit(const Value<types::FloatType> *Value) {
   auto *FPType = llvm::Type::getDoubleTy(Context_);
-  LastValue_ = {.Node = Value, .Value = llvm::ConstantFP::get(FPType, Value->get())};
+  LastValue_ = llvm::ConstantFP::get(FPType, Value->get());
 }
 
 void IRGenerator::visit(const Value<types::BooleanType> *Value) {
-  LastValue_ = {.Node = Value, .Value = IRBuilder_.getInt1(Value->get())};
+  LastValue_ = IRBuilder_.getInt1(Value->get());
 }
 
 void IRGenerator::visit(const Identifier *Identifier) {
-  auto [IdentifierNode, IdentifierAddr] = SymbolTable_.lookup(Identifier->name());
-  auto *Value = ShouldLoad_ ? loadValue(IdentifierAddr, Identifier->name()) : IdentifierAddr;
-  LastValue_ = {.Node = Identifier, .Value = Value};
+  auto *IdentifierAddr = SymbolTable_.lookup(Identifier->name());
+  LastValue_ = ShouldLoad_ ? loadValue(IdentifierAddr, Identifier->name()) : IdentifierAddr;
 }
 
 void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
@@ -160,8 +160,8 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
   const auto &FunctionName = FunctionDeclaration->name()->name();
   auto *Function = llvm::Function::Create(
       FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
-  SymbolTable_.insertIntoScope(FunctionScope.getParentScope(), FunctionName,
-                               {.Node = FunctionDeclaration, .Value = Function});
+  SymbolTable_.insertIntoScope(FunctionScope.getParentScope(), FunctionName, Function);
+  LLVMToASTFunction_.emplace(Function, FunctionDeclaration);
 
   auto *EntryBB =
       llvm::BasicBlock::Create(Context_, llvm::StringRef(FunctionName) + ".entry", Function);
@@ -173,7 +173,7 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
     Argument->setName(ParameterName);
     auto *AllocInst = IRBuilder_.CreateAlloca(ParamTypes[index], /*ArraySize=*/nullptr,
                                               llvm::StringRef(ParameterName) + ".addr");
-    SymbolTable_.insert(ParameterName, NodeAndValue{.Node = Parameter.get(), .Value = AllocInst});
+    SymbolTable_.insert(ParameterName, AllocInst);
     IRBuilder_.CreateStore(Argument, AllocInst);
   }
 
@@ -194,19 +194,19 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
 
 void IRGenerator::visit(const FunctionCall *FunctionCall) {
   const auto &FunctionName = FunctionCall->functionName()->name();
-  auto [FunctionNode, FunctionValue] = SymbolTable_.lookup(FunctionName);
-  assert(dynamic_cast<const ast::FunctionDeclaration *>(FunctionNode) &&
-         "Function symbol must be a declaration");
-  const auto *FunctionNodeDecl = static_cast<const ast::FunctionDeclaration *>(FunctionNode);
+  auto *FunctionValue = static_cast<llvm::Function *>(SymbolTable_.lookup(FunctionName));
+  const auto *FunctionDeclaration = LLVMToASTFunction_.at(FunctionValue);
+  assert(FunctionValue->arg_size() == FunctionDeclaration->parameters().size() &&
+         "Function value and declaration must have the same number of arguments");
 
-  std::vector<llvm::Value *> Args(FunctionNodeDecl->parameters().size());
-  for (const auto [Index, Parameter] : FunctionNodeDecl->parameters() | std::views::enumerate) {
+  std::vector<llvm::Value *> Args(FunctionDeclaration->parameters().size());
+  for (const auto [Index, Parameter] : FunctionDeclaration->parameters() | std::views::enumerate) {
     if (Index < FunctionCall->arguments().size()) {
-      Args[Index] = evaluate(FunctionCall->arguments()[Index].get()).Value;
+      Args[Index] = evaluate(FunctionCall->arguments()[Index].get());
     } else {
       assert(Parameter->defaultValue() &&
              "Caller must provide arguments for all non-default parameters");
-      Args[Index] = evaluate(Parameter->defaultValue()).Value;
+      Args[Index] = evaluate(Parameter->defaultValue());
     }
   }
   IRBuilder_.CreateCall(static_cast<llvm::Function *>(FunctionValue)->getFunctionType(),
@@ -214,32 +214,30 @@ void IRGenerator::visit(const FunctionCall *FunctionCall) {
 }
 
 void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
-  auto [LhsNode, LhsValue] = evaluate(BinaryOperation->lhs());
-  auto [RhsNode, RhsValue] = evaluate(BinaryOperation->rhs());
-  LastValue_.Node = BinaryOperation;
-  LastValue_.Value = createBinaryOperation(LhsValue, RhsValue, BinaryOperation->operatorType());
+  auto *LhsValue = evaluate(BinaryOperation->lhs());
+  auto *RhsValue = evaluate(BinaryOperation->rhs());
+  LastValue_ = createBinaryOperation(LhsValue, RhsValue, BinaryOperation->operatorType());
 }
 
 void IRGenerator::visit(const UnaryOperation *UnaryOperation) {
-  auto [RhsNode, RhsValue] = evaluate(UnaryOperation->rhs());
-  LastValue_ = {.Node = UnaryOperation};
+  auto *RhsValue = evaluate(UnaryOperation->rhs());
 
   switch (UnaryOperation->operatorType()) {
   case lexer::OperatorType::BitwiseInvert: {
     assert(RhsValue->getType()->isIntegerTy() && "Bitwise inversion needs an integral type");
-    LastValue_.Value = IRBuilder_.CreateNot(RhsValue, RhsValue->getName() + ".inv");
+    LastValue_ = IRBuilder_.CreateNot(RhsValue, RhsValue->getName() + ".inv");
     break;
   }
   case lexer::OperatorType::Add: {
-    LastValue_.Value = RhsValue;
+    LastValue_ = RhsValue;
     break;
   }
   case lexer::OperatorType::Subtract: {
     llvm::Twine Name = RhsValue->getName() + ".neg";
     if (RhsValue->getType()->isFloatingPointTy()) {
-      LastValue_.Value = IRBuilder_.CreateFNeg(RhsValue, Name);
+      LastValue_ = IRBuilder_.CreateFNeg(RhsValue, Name);
     } else {
-      LastValue_.Value =
+      LastValue_ =
           IRBuilder_.CreateSub(llvm::ConstantInt::get(RhsValue->getType(), 0), RhsValue, Name);
     }
     break;
@@ -251,11 +249,11 @@ void IRGenerator::visit(const UnaryOperation *UnaryOperation) {
     // x < 0 -> False
     llvm::Twine Name = RhsValue->getName() + ".not";
     if (RhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      LastValue_.Value = IRBuilder_.CreateNot(RhsValue, Name);
+      LastValue_ = IRBuilder_.CreateNot(RhsValue, Name);
     } else if (RhsValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      LastValue_.Value = IRBuilder_.CreateICmpEQ(RhsValue, IRBuilder_.getInt64(0), Name);
+      LastValue_ = IRBuilder_.CreateICmpEQ(RhsValue, IRBuilder_.getInt64(0), Name);
     } else {
-      LastValue_.Value =
+      LastValue_ =
           IRBuilder_.CreateFCmpUEQ(RhsValue, llvm::ConstantFP::get(RhsValue->getType(), 0.0), Name);
     }
     break;
@@ -266,23 +264,21 @@ void IRGenerator::visit(const UnaryOperation *UnaryOperation) {
 }
 
 void IRGenerator::visit(const Augassign *Augassign) {
-  auto [LhsNode, LhsValue] = evaluate(Augassign->lhs());
-  auto [RhsNode, RhsValue] = evaluate(Augassign->rhs());
-  auto *LhsExpr = static_cast<const Expr *>(LhsNode);
-  LastValue_.Node = Augassign;
-  LastValue_.Value = createBinaryOperation(LhsValue, RhsValue, Augassign->operatorType());
-  storeValue(LhsExpr, LastValue_.Value);
+  auto *LhsValue = evaluate(Augassign->lhs());
+  auto *RhsValue = evaluate(Augassign->rhs());
+  LastValue_ = createBinaryOperation(LhsValue, RhsValue, Augassign->operatorType());
+  storeValue(Augassign->lhs(), LastValue_);
 }
 
 void IRGenerator::visit(const TypedAssignment *TypedAssignment) {
   auto *Identifier = static_cast<ast::Identifier *>(TypedAssignment->lhs());
   allocateVariable(Identifier, Identifier->name(), TypedAssignment->type()->get());
-  auto [RhsNode, RhsValue] = evaluate(TypedAssignment->rhs());
+  auto *RhsValue = evaluate(TypedAssignment->rhs());
   storeValue(TypedAssignment->lhs(), RhsValue);
 }
 
 void IRGenerator::visit(const Assignment *Assignment) {
-  auto [RhsNode, RhsValue] = evaluate(Assignment->rhs());
+  auto *RhsValue = evaluate(Assignment->rhs());
   for (const auto &Lhs : Assignment->lhss()) {
     storeValue(Lhs.get(), RhsValue);
   }
@@ -300,18 +296,18 @@ void IRGenerator::visit(const IfExpr *IfExpr) {
   // We evaluate the condition but do not create the branch just yet.
   // First we need to create the allocation of the temporary result variable and then insert the
   // branch, because we need to ensure that the entry block ends with a branch.
-  auto [ConditionNode, ConditionValue] = evaluate(IfExpr->condition());
+  auto *ConditionValue = evaluate(IfExpr->condition());
 
   // Emit the if.then and if.else expressions, but do not branch to the if.end block yet.
   // We first need to have both expressions evaluated so that we know the type of the temporary
   // variable where we store the result.
   Function->insert(Function->end(), IfThenBB);
   IRBuilder_.SetInsertPoint(IfThenBB);
-  auto [IfThenNode, IfThenValue] = evaluate(IfExpr->exprIfTrue());
+  auto *IfThenValue = evaluate(IfExpr->exprIfTrue());
 
   Function->insert(Function->end(), IfElseBB);
   IRBuilder_.SetInsertPoint(IfElseBB);
-  auto [IfElseNode, IfElseValue] = evaluate(IfExpr->exprIfFalse());
+  auto *IfElseValue = evaluate(IfExpr->exprIfFalse());
 
   // We evaluated both expressions and now know the type of the result, so we can allocate it and
   // then branch.
@@ -323,7 +319,7 @@ void IRGenerator::visit(const IfExpr *IfExpr) {
   IRBuilder_.CreateCondBr(ConditionValue, IfThenBB, IfElseBB);
 
   // Now that the result temporary is allocated, we can store the result of both branches into it.
-  auto [TempNode, TempAddr] = SymbolTable_.lookup(TEMP_VAR_NAME);
+  auto *TempAddr = SymbolTable_.lookup(TEMP_VAR_NAME);
   IRBuilder_.SetInsertPoint(IfThenBB);
   IRBuilder_.CreateStore(IfThenValue, TempAddr);
   IRBuilder_.CreateBr(IfEndBB);
@@ -335,7 +331,7 @@ void IRGenerator::visit(const IfExpr *IfExpr) {
   // Finally, we load the result from the allocated address.
   Function->insert(Function->end(), IfEndBB);
   IRBuilder_.SetInsertPoint(IfEndBB);
-  LastValue_ = {.Node = IfExpr, .Value = loadValue(TempAddr, TEMP_VAR_NAME)};
+  LastValue_ = loadValue(TempAddr, TEMP_VAR_NAME);
 }
 
 /*
@@ -387,11 +383,11 @@ void IRGenerator::visit(const IfStmt *IfStmt) {
 void IRGenerator::visit(const ForStmt *ForStmt) {
   auto *LoopVariable = ForStmt->loopVariable();
   allocateVariable(LoopVariable, LoopVariable->name(), lexer::BaseType::Integer);
-  auto *StartValue = ForStmt->start() ? evaluate(ForStmt->start()).Value : IRBuilder_.getInt64(0);
+  auto *StartValue = ForStmt->start() ? evaluate(ForStmt->start()) : IRBuilder_.getInt64(0);
   storeValue(ForStmt->loopVariable(), StartValue);
-  auto *Step = ForStmt->step() ? evaluate(ForStmt->step()).Value : IRBuilder_.getInt64(1);
-  auto *Stop = evaluate(ForStmt->stop()).Value;
-  auto *LoopVariableAddr = evaluateAddress(ForStmt->loopVariable()).Value;
+  auto *Step = ForStmt->step() ? evaluate(ForStmt->step()) : IRBuilder_.getInt64(1);
+  auto *Stop = evaluate(ForStmt->stop());
+  auto *LoopVariableAddr = evaluateAddress(ForStmt->loopVariable());
 
   auto *Function = IRBuilder_.GetInsertBlock()->getParent();
   auto *ForCondBB = llvm::BasicBlock::Create(Context_, "for.cond", Function);
@@ -460,7 +456,7 @@ void IRGenerator::visit(const WhileStmt *WhileStmt) {
 
   IRBuilder_.CreateBr(WhileCondBB);
   IRBuilder_.SetInsertPoint(WhileCondBB);
-  auto [ConditionNode, ConditionValue] = evaluate(WhileStmt->condition());
+  auto *ConditionValue = evaluate(WhileStmt->condition());
   IRBuilder_.CreateCondBr(ConditionValue, WhileBodyBB, NotTakenBB);
 
   IRBuilder_.SetInsertPoint(WhileBodyBB);
@@ -492,7 +488,7 @@ void IRGenerator::visit(const BreakStmt *BreakStmt) { IRBuilder_.CreateBr(BreakT
 
 void IRGenerator::visit(const ReturnStmt *ReturnStmt) {
   if (ReturnStmt->expression()) {
-    auto [ExprNode, ExprValue] = evaluate(ReturnStmt->expression());
+    auto *ExprValue = evaluate(ReturnStmt->expression());
     IRBuilder_.CreateRet(ExprValue);
   } else {
     IRBuilder_.CreateRetVoid();
@@ -526,13 +522,13 @@ llvm::Type *IRGenerator::astToIrType(const lexer::BaseType Type) {
   std::unreachable();
 }
 
-IRGenerator::NodeAndValue IRGenerator::evaluate(const ast::Expr *Expr) {
-  LastValue_ = {};
+llvm::Value *IRGenerator::evaluate(const ast::Expr *Expr) {
+  LastValue_ = nullptr;
   visitChild(Expr);
   return LastValue_;
 }
 
-IRGenerator::NodeAndValue IRGenerator::evaluateAddress(const ast::Expr *Expr) {
+llvm::Value *IRGenerator::evaluateAddress(const ast::Expr *Expr) {
   ShouldLoad_ = false;
   evaluate(Expr);
   ShouldLoad_ = true;
@@ -546,7 +542,7 @@ void IRGenerator::allocateVariable(const ast::Identifier *Identifier, const std:
   auto &EntryBlock = Function->getEntryBlock();
   auto *AllocInst =
       IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr, llvm::StringRef(Name) + ".addr");
-  SymbolTable_.insert(Name, NodeAndValue{.Node = Identifier, .Value = AllocInst});
+  SymbolTable_.insert(Name, AllocInst);
 }
 
 void IRGenerator::allocateVariable(const std::string_view Name, llvm::Type *VariableType) {
@@ -554,7 +550,7 @@ void IRGenerator::allocateVariable(const std::string_view Name, llvm::Type *Vari
   auto &EntryBlock = Function->getEntryBlock();
   auto *AllocInst =
       IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr, llvm::StringRef(Name) + ".addr");
-  SymbolTable_.insert(Name, NodeAndValue{.Node = nullptr, .Value = AllocInst});
+  SymbolTable_.insert(Name, AllocInst);
 }
 
 llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr, const std::string_view Name) {
@@ -564,7 +560,7 @@ llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr, const std::string_vi
 }
 
 void IRGenerator::storeValue(const ast::Expr *Lhs, llvm::Value *Value) {
-  auto [LhsNode, LhsValue] = evaluateAddress(Lhs);
+  auto *LhsValue = evaluateAddress(Lhs);
   auto *LhsAllocInst = static_cast<llvm::AllocaInst *>(LhsValue);
   if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() && Value->getType()->isIntegerTy()) {
     Value =
@@ -581,7 +577,7 @@ llvm::Function *IRGenerator::makeMainFunction() {
   static constexpr auto FunctionName = "main";
   auto *Function = llvm::Function::Create(
       FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
-  SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, {.Node = Program_, .Value = Function});
+  SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, Function);
   auto *EntryBB =
       llvm::BasicBlock::Create(Context_, llvm::StringRef(FunctionName) + ".entry", Function);
   IRBuilder_.SetInsertPoint(EntryBB);
@@ -768,7 +764,7 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
 void IRGenerator::emitIfThen(const Expr *Condition, const Block *TakenBlock, const bool HasElseStmt,
                              llvm::BasicBlock *EndBB) {
   auto *ConditionBlock = IRBuilder_.GetInsertBlock();
-  auto [ConditionNode, ConditionValue] = evaluate(Condition);
+  auto *ConditionValue = evaluate(Condition);
   auto *TakenBB = llvm::BasicBlock::Create(Context_, "if.then", ConditionBlock->getParent());
   auto *NotTakenBB = EndBB;
   if (HasElseStmt) {

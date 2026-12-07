@@ -13,6 +13,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/Instruction.h>
 #include <llvm/IR/Instructions.h>
@@ -26,6 +27,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <ranges>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -194,22 +196,27 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
 
 void IRGenerator::visit(const FunctionCall *FunctionCall) {
   const auto &FunctionName = FunctionCall->functionName()->name();
-  auto *FunctionValue = static_cast<llvm::Function *>(SymbolTable_.lookup(FunctionName));
-  const auto *FunctionDeclaration = LLVMToASTFunction_.at(FunctionValue);
-  assert(FunctionValue->arg_size() == FunctionDeclaration->parameters().size() &&
-         "Function value and declaration must have the same number of arguments");
+  if (FunctionName == "print") {
+    createPrintCall(FunctionCall);
+  } else {
+    auto *FunctionValue = static_cast<llvm::Function *>(SymbolTable_.lookup(FunctionName));
+    const auto *FunctionDeclaration = LLVMToASTFunction_.at(FunctionValue);
+    assert(FunctionValue->arg_size() == FunctionDeclaration->parameters().size() &&
+           "Function value and declaration must have the same number of arguments");
 
-  std::vector<llvm::Value *> Args(FunctionDeclaration->parameters().size());
-  for (const auto [Index, Parameter] : FunctionDeclaration->parameters() | std::views::enumerate) {
-    if (Index < FunctionCall->arguments().size()) {
-      Args[Index] = evaluate(FunctionCall->arguments()[Index].get());
-    } else {
-      assert(Parameter->defaultValue() &&
-             "Caller must provide arguments for all non-default parameters");
-      Args[Index] = evaluate(Parameter->defaultValue());
+    std::vector<llvm::Value *> Args(FunctionDeclaration->parameters().size());
+    for (const auto [Index, Parameter] :
+         FunctionDeclaration->parameters() | std::views::enumerate) {
+      if (Index < FunctionCall->arguments().size()) {
+        Args[Index] = evaluate(FunctionCall->arguments()[Index].get());
+      } else {
+        assert(Parameter->defaultValue() &&
+               "Caller must provide arguments for all non-default parameters");
+        Args[Index] = evaluate(Parameter->defaultValue());
+      }
     }
+    LastValue_ = IRBuilder_.CreateCall(FunctionValue, Args, llvm::StringRef(FunctionName) + ".ret");
   }
-  LastValue_ = IRBuilder_.CreateCall(FunctionValue, Args, llvm::StringRef(FunctionName) + ".ret");
 }
 
 void IRGenerator::visit(const BinaryOperation *BinaryOperation) {
@@ -572,6 +579,59 @@ llvm::Function *IRGenerator::makeMainFunction() {
   IRBuilder_.SetInsertPoint(EntryBB);
   return Function;
 }
+
+llvm::Function *IRGenerator::makePrintFExternalFunction() {
+  // Matches printf definition in https://man7.org/linux/man-pages/man3/printf.3.html
+  auto *ReturnType = llvm::Type::getInt32Ty(Context_);
+  // The only mandatory argument to printf is the format string, which is an opaque pointer.
+  std::vector<llvm::Type *> ArgTypes = {llvm::PointerType::get(Context_, 0)};
+  auto *FunctionType = llvm::FunctionType::get(ReturnType, ArgTypes, /*isVarArg*/ true);
+  static constexpr auto FunctionName = "printf";
+  auto *Function = llvm::Function::Create(
+      FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
+  SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, Function);
+  return Function;
+}
+
+void IRGenerator::createPrintCall(const FunctionCall *FunctionCall) {
+  const auto ArgsCount = FunctionCall->arguments().size();
+  auto ArgValues = std::vector<llvm::Value *>(ArgsCount + 1uz);
+  // Python's print function prints whitespace-separated values.
+  // The formatting string will have 3 characters per argument ('%' + ['f','d','s'] + whitespace
+  // or newline), except for the last arguments that needs only two (no whitespace);
+  const auto StringSize = ArgsCount > 0 ? ArgsCount * 3 : 1;
+  auto FormatString = std::string(StringSize, ' ');
+  auto Pos = 0uz;
+  for (const auto &[Index, Arg] : FunctionCall->arguments() | std::views::enumerate) {
+    auto *ArgValue = evaluate(Arg.get());
+    FormatString[Pos] = '%';
+    if (ArgValue->getType()->isFloatingPointTy()) {
+      FormatString[Pos + 1] = 'f';
+    } else if (ArgValue->getType()->isIntegerTy()) {
+      FormatString[Pos + 1] = 'd';
+    }
+    Pos += 3uz;
+    ArgValues[Index + 1] = ArgValue;
+  }
+  // Python's print function always prints a newline at the end
+  FormatString[StringSize - 1] = '\n';
+  // The first argument to printf is the formatting string
+  ArgValues.front() = IRBuilder_.CreateGlobalString(FormatString, "print.fmt");
+
+  // Create the printf declaration only when the function doesn't exist.
+  // As a result, we only create the printf declaration if the program has at least one call to
+  // print.
+  auto *PrintFFunction = static_cast<llvm::Function *>(SymbolTable_.lookup("printf"));
+  if (!PrintFFunction) {
+    PrintFFunction = makePrintFExternalFunction();
+  }
+
+  LastValue_ = IRBuilder_.CreateCall(PrintFFunction, ArgValues);
+}
+
+// llvm::Function *IRGenerator::makePrintFloatFunction() {}
+
+// llvm::Function *IRGenerator::makePrintBoolFunction() {}
 
 llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Value *RhsValue,
                                                 const lexer::OperatorType Operator) {

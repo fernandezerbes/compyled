@@ -40,6 +40,12 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::Value *loadValue(llvm::Value *ValueAddr, const std::string_view Name);
   void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);
   llvm::Function *makeMainFunction();
+
+  // Create en external declaration for C's printf function.
+  llvm::Function *makePrintFExternalFunction();
+
+  // Create a multi-argument call for the Python's built-in print function.
+  void createPrintCall(const ast::FunctionCall *FunctionCall);
   llvm::Value *createBinaryOperation(llvm::Value *Lhs, llvm::Value *Rhs,
                                      const lexer::OperatorType Operator);
 

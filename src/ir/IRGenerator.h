@@ -39,7 +39,9 @@ class IRGenerator : public ast::visitor::Visitor {
   llvm::Type *astToIrType(const lexer::BaseType Type);
   NodeAndValue evaluate(const ast::Expr *Expr);
   NodeAndValue evaluateAddress(const ast::Expr *Expr);
-  void allocateVariable(const ast::Identifier *Identifier, const lexer::BaseType Type);
+  void allocateVariable(const ast::Identifier *Identifier, const std::string_view Name,
+                        const lexer::BaseType Type);
+  void allocateVariable(const std::string_view Name, llvm::Type *VariableType);
   llvm::Value *loadValue(llvm::Value *ValueAddr, const std::string_view Name);
   void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);
   llvm::Function *makeMainFunction();
@@ -51,6 +53,8 @@ class IRGenerator : public ast::visitor::Visitor {
                   llvm::BasicBlock *EndBB);
   // If a block in if/elif statements is not terminated, add a branch to the if-end block.
   void branchIfCurrentBBNotTerminated(llvm::BasicBlock *EndBB);
+
+  void debugIR() const;
 
 public:
   explicit IRGenerator(const ast::Program *Program);

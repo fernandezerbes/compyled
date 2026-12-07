@@ -4,6 +4,7 @@
 #include <cassert>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/ADT/Twine.h>
@@ -275,7 +276,7 @@ void IRGenerator::visit(const Augassign *Augassign) {
 
 void IRGenerator::visit(const TypedAssignment *TypedAssignment) {
   auto *Identifier = static_cast<ast::Identifier *>(TypedAssignment->lhs());
-  allocateVariable(Identifier, TypedAssignment->type()->get());
+  allocateVariable(Identifier, Identifier->name(), TypedAssignment->type()->get());
   auto [RhsNode, RhsValue] = evaluate(TypedAssignment->rhs());
   storeValue(TypedAssignment->lhs(), RhsValue);
 }
@@ -287,7 +288,55 @@ void IRGenerator::visit(const Assignment *Assignment) {
   }
 }
 
-// void IRGenerator::visit(const IfExpr *IfExpr) {}
+void IRGenerator::visit(const IfExpr *IfExpr) {
+  auto *ExprEntryBB = IRBuilder_.GetInsertBlock();
+  auto *Function = ExprEntryBB->getParent();
+
+  // Defer setting the parent so that they appear in top-down order with intermediate blocks.
+  auto *IfThenBB = llvm::BasicBlock::Create(Context_, "ifexpr.then");
+  auto *IfElseBB = llvm::BasicBlock::Create(Context_, "ifexpr.else");
+  auto *IfEndBB = llvm::BasicBlock::Create(Context_, "ifexpr.end");
+
+  // We evaluate the condition but do not create the branch just yet.
+  // First we need to create the allocation of the temporary result variable and then insert the
+  // branch, because we need to ensure that the entry block ends with a branch.
+  auto [ConditionNode, ConditionValue] = evaluate(IfExpr->condition());
+
+  // Emit the if.then and if.else expressions, but do not branch to the if.end block yet.
+  // We first need to have both expressions evaluated so that we know the type of the temporary
+  // variable where we store the result.
+  Function->insert(Function->end(), IfThenBB);
+  IRBuilder_.SetInsertPoint(IfThenBB);
+  auto [IfThenNode, IfThenValue] = evaluate(IfExpr->exprIfTrue());
+
+  Function->insert(Function->end(), IfElseBB);
+  IRBuilder_.SetInsertPoint(IfElseBB);
+  auto [IfElseNode, IfElseValue] = evaluate(IfExpr->exprIfFalse());
+
+  // We evaluated both expressions and now know the type of the result, so we can allocate it and
+  // then branch.
+  assert(IfThenValue->getType() == IfElseValue->getType() &&
+         "Left and right types of the if expression must be the same");
+  IRBuilder_.SetInsertPoint(ExprEntryBB);
+  constexpr auto TEMP_VAR_NAME = "ifexpr.res";
+  allocateVariable(TEMP_VAR_NAME, IfElseValue->getType());
+  IRBuilder_.CreateCondBr(ConditionValue, IfThenBB, IfElseBB);
+
+  // Now that the result temporary is allocated, we can store the result of both branches into it.
+  auto [TempNode, TempAddr] = SymbolTable_.lookup(TEMP_VAR_NAME);
+  IRBuilder_.SetInsertPoint(IfThenBB);
+  IRBuilder_.CreateStore(IfThenValue, TempAddr);
+  IRBuilder_.CreateBr(IfEndBB);
+
+  IRBuilder_.SetInsertPoint(IfElseBB);
+  IRBuilder_.CreateStore(IfElseValue, TempAddr);
+  IRBuilder_.CreateBr(IfEndBB);
+
+  // Finally, we load the result from the allocated address.
+  Function->insert(Function->end(), IfEndBB);
+  IRBuilder_.SetInsertPoint(IfEndBB);
+  LastValue_ = {.Node = IfExpr, .Value = loadValue(TempAddr, TEMP_VAR_NAME)};
+}
 
 /*
 For an if.elif.else stmt like the following
@@ -336,7 +385,8 @@ void IRGenerator::visit(const IfStmt *IfStmt) {
 }
 
 void IRGenerator::visit(const ForStmt *ForStmt) {
-  allocateVariable(ForStmt->loopVariable(), lexer::BaseType::Integer);
+  auto *LoopVariable = ForStmt->loopVariable();
+  allocateVariable(LoopVariable, LoopVariable->name(), lexer::BaseType::Integer);
   auto *StartValue = ForStmt->start() ? evaluate(ForStmt->start()).Value : IRBuilder_.getInt64(0);
   storeValue(ForStmt->loopVariable(), StartValue);
   auto *Step = ForStmt->step() ? evaluate(ForStmt->step()).Value : IRBuilder_.getInt64(1);
@@ -489,13 +539,22 @@ IRGenerator::NodeAndValue IRGenerator::evaluateAddress(const ast::Expr *Expr) {
   return LastValue_;
 }
 
-void IRGenerator::allocateVariable(const ast::Identifier *Identifier, const lexer::BaseType Type) {
+void IRGenerator::allocateVariable(const ast::Identifier *Identifier, const std::string_view Name,
+                                   const lexer::BaseType Type) {
+  auto *VariableType = astToIrType(Type);
   auto *Function = IRBuilder_.GetInsertBlock()->getParent();
   auto &EntryBlock = Function->getEntryBlock();
-  auto *VariableType = astToIrType(Type);
-  auto *AllocInst = IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr,
-                                            llvm::StringRef(Identifier->name()) + ".addr");
-  SymbolTable_.insert(Identifier->name(), NodeAndValue{.Node = Identifier, .Value = AllocInst});
+  auto *AllocInst =
+      IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr, llvm::StringRef(Name) + ".addr");
+  SymbolTable_.insert(Name, NodeAndValue{.Node = Identifier, .Value = AllocInst});
+}
+
+void IRGenerator::allocateVariable(const std::string_view Name, llvm::Type *VariableType) {
+  auto *Function = IRBuilder_.GetInsertBlock()->getParent();
+  auto &EntryBlock = Function->getEntryBlock();
+  auto *AllocInst =
+      IRBuilder_.CreateAlloca(VariableType, /*ArraySize=*/nullptr, llvm::StringRef(Name) + ".addr");
+  SymbolTable_.insert(Name, NodeAndValue{.Node = nullptr, .Value = AllocInst});
 }
 
 llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr, const std::string_view Name) {
@@ -730,6 +789,11 @@ void IRGenerator::branchIfCurrentBBNotTerminated(llvm::BasicBlock *EndBB) {
   if (!IRBuilder_.GetInsertBlock()->getTerminator()) {
     IRBuilder_.CreateBr(EndBB);
   }
+}
+
+void IRGenerator::debugIR() const {
+  std::ofstream os{"debug.ll"};
+  printIR(os);
 }
 
 } // namespace compyled::ir

@@ -46,6 +46,15 @@ class IRGenerator : public ast::visitor::Visitor {
 
   // Create a multi-argument call for the Python's built-in print function.
   void createPrintCall(const ast::FunctionCall *FunctionCall);
+
+  // Create True or False values for printing
+  llvm::Value *createBooleanString(llvm::Value *BooleanValue);
+
+  llvm::Value *selectValue(llvm::Value *ConditionValue, llvm::Value *IfThenValue,
+                           llvm::Value *IfElseValue, llvm::BasicBlock *ExprEntryBB,
+                           llvm::BasicBlock *IfThenBB, llvm::BasicBlock *IfElseBB,
+                           llvm::BasicBlock *IfEndBB);
+
   llvm::Value *createBinaryOperation(llvm::Value *Lhs, llvm::Value *Rhs,
                                      const lexer::OperatorType Operator);
 

@@ -292,7 +292,6 @@ void IRGenerator::visit(const Assignment *Assignment) {
 
 void IRGenerator::visit(const IfExpr *IfExpr) {
   auto *ExprEntryBB = IRBuilder_.GetInsertBlock();
-  auto *Function = ExprEntryBB->getParent();
 
   // Defer setting the parent so that they appear in top-down order with intermediate blocks.
   auto *IfThenBB = llvm::BasicBlock::Create(Context_, "ifexpr.then");
@@ -307,6 +306,7 @@ void IRGenerator::visit(const IfExpr *IfExpr) {
   // Emit the if.then and if.else expressions, but do not branch to the if.end block yet.
   // We first need to have both expressions evaluated so that we know the type of the temporary
   // variable where we store the result.
+  auto *Function = ExprEntryBB->getParent();
   Function->insert(Function->end(), IfThenBB);
   IRBuilder_.SetInsertPoint(IfThenBB);
   auto *IfThenValue = evaluate(IfExpr->exprIfTrue());
@@ -315,29 +315,8 @@ void IRGenerator::visit(const IfExpr *IfExpr) {
   IRBuilder_.SetInsertPoint(IfElseBB);
   auto *IfElseValue = evaluate(IfExpr->exprIfFalse());
 
-  // We evaluated both expressions and now know the type of the result, so we can allocate it and
-  // then branch.
-  assert(IfThenValue->getType() == IfElseValue->getType() &&
-         "Left and right types of the if expression must be the same");
-  IRBuilder_.SetInsertPoint(ExprEntryBB);
-  constexpr auto TEMP_VAR_NAME = "ifexpr.res";
-  allocateVariable(TEMP_VAR_NAME, IfElseValue->getType());
-  IRBuilder_.CreateCondBr(ConditionValue, IfThenBB, IfElseBB);
-
-  // Now that the result temporary is allocated, we can store the result of both branches into it.
-  auto *TempAddr = SymbolTable_.lookup(TEMP_VAR_NAME);
-  IRBuilder_.SetInsertPoint(IfThenBB);
-  IRBuilder_.CreateStore(IfThenValue, TempAddr);
-  IRBuilder_.CreateBr(IfEndBB);
-
-  IRBuilder_.SetInsertPoint(IfElseBB);
-  IRBuilder_.CreateStore(IfElseValue, TempAddr);
-  IRBuilder_.CreateBr(IfEndBB);
-
-  // Finally, we load the result from the allocated address.
-  Function->insert(Function->end(), IfEndBB);
-  IRBuilder_.SetInsertPoint(IfEndBB);
-  LastValue_ = loadValue(TempAddr, TEMP_VAR_NAME);
+  LastValue_ = selectValue(ConditionValue, IfThenValue, IfElseValue, ExprEntryBB, IfThenBB,
+                           IfElseBB, IfEndBB);
 }
 
 /*
@@ -607,8 +586,12 @@ void IRGenerator::createPrintCall(const FunctionCall *FunctionCall) {
     FormatString[Pos] = '%';
     if (ArgValue->getType()->isFloatingPointTy()) {
       FormatString[Pos + 1] = 'f';
-    } else if (ArgValue->getType()->isIntegerTy()) {
+    } else if (ArgValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
       FormatString[Pos + 1] = 'd';
+    } else if (ArgValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+      // Python prints boolean values as 'True' or 'False'
+      ArgValue = createBooleanString(ArgValue);
+      FormatString[Pos + 1] = 's';
     }
     Pos += 3uz;
     ArgValues[Index + 1] = ArgValue;
@@ -629,9 +612,59 @@ void IRGenerator::createPrintCall(const FunctionCall *FunctionCall) {
   LastValue_ = IRBuilder_.CreateCall(PrintFFunction, ArgValues);
 }
 
-// llvm::Function *IRGenerator::makePrintFloatFunction() {}
+llvm::Value *IRGenerator::createBooleanString(llvm::Value *BooleanValue) {
+  auto *ExprEntryBB = IRBuilder_.GetInsertBlock();
 
-// llvm::Function *IRGenerator::makePrintBoolFunction() {}
+  // Defer setting the parent so that they appear in top-down order with intermediate blocks.
+  auto *IfThenBB = llvm::BasicBlock::Create(Context_, "ifexpr.then");
+  auto *IfElseBB = llvm::BasicBlock::Create(Context_, "ifexpr.else");
+  auto *IfEndBB = llvm::BasicBlock::Create(Context_, "ifexpr.end");
+
+  // Emit the if.then and if.else expressions, but do not branch to the if.end block yet.
+  // We first need to have both expressions evaluated so that we know the type of the temporary
+  // variable where we store the result.
+  auto *Function = ExprEntryBB->getParent();
+  Function->insert(Function->end(), IfThenBB);
+  IRBuilder_.SetInsertPoint(IfThenBB);
+  auto *IfThenValue = IRBuilder_.CreateGlobalString("True");
+
+  Function->insert(Function->end(), IfElseBB);
+  IRBuilder_.SetInsertPoint(IfElseBB);
+  auto *IfElseValue = IRBuilder_.CreateGlobalString("False");
+
+  return selectValue(BooleanValue, IfThenValue, IfElseValue, ExprEntryBB, IfThenBB, IfElseBB,
+                     IfEndBB);
+}
+
+llvm::Value *IRGenerator::selectValue(llvm::Value *ConditionValue, llvm::Value *IfThenValue,
+                                      llvm::Value *IfElseValue, llvm::BasicBlock *ExprEntryBB,
+                                      llvm::BasicBlock *IfThenBB, llvm::BasicBlock *IfElseBB,
+                                      llvm::BasicBlock *IfEndBB) {
+  // We evaluated both expressions and now know the type of the result, so we can allocate it and
+  // then branch.
+  assert(IfThenValue->getType() == IfElseValue->getType() &&
+         "Left and right types of the if expression must be the same");
+  IRBuilder_.SetInsertPoint(ExprEntryBB);
+  constexpr auto TEMP_VAR_NAME = "ifexpr.res";
+  allocateVariable(TEMP_VAR_NAME, IfElseValue->getType());
+  IRBuilder_.CreateCondBr(ConditionValue, IfThenBB, IfElseBB);
+
+  // Now that the result temporary is allocated, we can store the result of both branches into it.
+  auto *TempAddr = SymbolTable_.lookup(TEMP_VAR_NAME);
+  IRBuilder_.SetInsertPoint(IfThenBB);
+  IRBuilder_.CreateStore(IfThenValue, TempAddr);
+  IRBuilder_.CreateBr(IfEndBB);
+
+  IRBuilder_.SetInsertPoint(IfElseBB);
+  IRBuilder_.CreateStore(IfElseValue, TempAddr);
+  IRBuilder_.CreateBr(IfEndBB);
+
+  // Finally, we load the result from the allocated address.
+  auto *Function = ExprEntryBB->getParent();
+  Function->insert(Function->end(), IfEndBB);
+  IRBuilder_.SetInsertPoint(IfEndBB);
+  return loadValue(TempAddr, TEMP_VAR_NAME);
+}
 
 llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Value *RhsValue,
                                                 const lexer::OperatorType Operator) {

@@ -271,10 +271,10 @@ void IRGenerator::visit(const Augassign *Augassign) {
 }
 
 void IRGenerator::visit(const TypedAssignment *TypedAssignment) {
-  auto *Identifier = static_cast<ast::Identifier *>(TypedAssignment->lhs());
-  allocateVariable(Identifier->name(), astToIrType(TypedAssignment->type()->get()));
+  auto *Lhs = static_cast<Identifier *>(TypedAssignment->lhs());
+  allocateVariable(Lhs->name(), astToIrType(TypedAssignment->type()->get()));
   auto *RhsValue = evaluate(TypedAssignment->rhs());
-  storeValue(TypedAssignment->lhs(), RhsValue);
+  storeValue(Lhs, RhsValue);
 }
 
 void IRGenerator::visit(const Assignment *Assignment) {
@@ -522,13 +522,13 @@ llvm::Type *IRGenerator::astToIrType(const lexer::BaseType Type) {
   std::unreachable();
 }
 
-llvm::Value *IRGenerator::evaluate(const ast::Expr *Expr) {
+llvm::Value *IRGenerator::evaluate(const Expr *Expr) {
   LastValue_ = nullptr;
   visitChild(Expr);
   return LastValue_;
 }
 
-llvm::Value *IRGenerator::evaluateAddress(const ast::Expr *Expr) {
+llvm::Value *IRGenerator::evaluateAddress(const Expr *Expr) {
   ShouldLoad_ = false;
   evaluate(Expr);
   ShouldLoad_ = true;
@@ -549,7 +549,7 @@ llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr, const std::string_vi
                                /*isVolatile=*/false, Name);
 }
 
-void IRGenerator::storeValue(const ast::Expr *Lhs, llvm::Value *Value) {
+void IRGenerator::storeValue(const Expr *Lhs, llvm::Value *Value) {
   auto *LhsValue = evaluateAddress(Lhs);
   auto *LhsAllocInst = static_cast<llvm::AllocaInst *>(LhsValue);
   if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() && Value->getType()->isIntegerTy()) {

@@ -18,54 +18,6 @@
 namespace compyled::ir {
 
 class IRGenerator : public ast::visitor::Visitor {
-  using SymbolTableTy = llvm::ScopedHashTable<llvm::StringRef, llvm::Value *>;
-  using ScopeTy = SymbolTableTy::ScopeTy;
-
-  const ast::Program *Program_;
-  SymbolTableTy SymbolTable_;
-  ScopeTy ModuleScope_;
-  llvm::LLVMContext Context_;
-  llvm::Module Module_;
-  llvm::IRBuilder<> IRBuilder_;
-  std::unordered_map<const llvm::Function *, const ast::FunctionDeclaration *> LLVMToASTFunction_;
-  llvm::Value *LastValue_;
-  bool ShouldLoad_;
-  llvm::BasicBlock *ContinueTargetBB_;
-  llvm::BasicBlock *BreakTargetBB_;
-
-  llvm::Type *astToIrType(const lexer::BaseType Type);
-  llvm::Value *evaluate(const ast::Expr *Expr);
-  llvm::Value *evaluateAddress(const ast::Expr *Expr);
-  void allocateVariable(const std::string_view Name, llvm::Type *VariableType);
-  llvm::Value *loadValue(llvm::Value *ValueAddr, const std::string_view Name);
-  void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);
-  llvm::Function *makeMainFunction();
-
-  // Create en external declaration for C's printf function.
-  llvm::Function *makePrintFExternalFunction();
-
-  // Create a multi-argument call for the Python's built-in print function.
-  void createPrintCall(const ast::FunctionCall *FunctionCall);
-
-  // Create True or False values for printing
-  llvm::Value *createBooleanString(llvm::Value *BooleanValue);
-
-  llvm::Value *selectValue(llvm::Value *ConditionValue, llvm::Value *IfThenValue,
-                           llvm::Value *IfElseValue, llvm::BasicBlock *ExprEntryBB,
-                           llvm::BasicBlock *IfThenBB, llvm::BasicBlock *IfElseBB,
-                           llvm::BasicBlock *IfEndBB);
-
-  llvm::Value *createBinaryOperation(llvm::Value *Lhs, llvm::Value *Rhs,
-                                     const lexer::OperatorType Operator);
-
-  // Emit code for the condition and taken block of an if or elif stmt.
-  void emitIfThen(const ast::Expr *Condition, const ast::Block *TakenBlock, const bool HasElseStmt,
-                  llvm::BasicBlock *EndBB);
-  // If a block in if/elif statements is not terminated, add a branch to the if-end block.
-  void branchIfCurrentBBNotTerminated(llvm::BasicBlock *EndBB);
-
-  void debugIR() const;
-
 public:
   explicit IRGenerator(const ast::Program *Program);
   ~IRGenerator() override = default;
@@ -93,6 +45,54 @@ public:
   void visit(const ast::BreakStmt *BreakStmt) override;
   void visit(const ast::ReturnStmt *ReturnStmt) override;
   void visit(const ast::Program *Program) override;
+
+private:
+  using SymbolTableTy = llvm::ScopedHashTable<llvm::StringRef, llvm::Value *>;
+  using ScopeTy = SymbolTableTy::ScopeTy;
+
+  llvm::Type *astToIrType(const lexer::BaseType Type);
+
+  llvm::Function *makeMainFunction();
+  // Create en external declaration for C's printf function.
+  llvm::Function *makePrintFExternalFunction();
+
+  llvm::Value *evaluate(const ast::Expr *Expr);
+  llvm::Value *evaluateAddress(const ast::Expr *Expr);
+  void allocateVariable(const std::string_view Name, llvm::Type *VariableType);
+  llvm::Value *loadValue(llvm::Value *ValueAddr, const std::string_view Name);
+  void storeValue(const ast::Expr *Lhs, llvm::Value *RhsValue);
+
+  llvm::Value *createBinaryOperation(llvm::Value *Lhs, llvm::Value *Rhs,
+                                     const lexer::OperatorType Operator);
+  llvm::Value *selectValue(llvm::Value *ConditionValue, llvm::Value *IfThenValue,
+                           llvm::Value *IfElseValue, llvm::BasicBlock *ExprEntryBB,
+                           llvm::BasicBlock *IfThenBB, llvm::BasicBlock *IfElseBB,
+                           llvm::BasicBlock *IfEndBB);
+
+  // Create a multi-argument call for the Python's built-in print function.
+  void createPrintCall(const ast::FunctionCall *FunctionCall);
+  // Create True or False values for printing
+  llvm::Value *createBooleanString(llvm::Value *BooleanValue);
+
+  // Emit code for the condition and taken block of an if or elif stmt.
+  void emitIfThen(const ast::Expr *Condition, const ast::Block *TakenBlock, const bool HasElseStmt,
+                  llvm::BasicBlock *EndBB);
+  // If a block in if/elif statements is not terminated, add a branch to the if-end block.
+  void branchIfCurrentBBNotTerminated(llvm::BasicBlock *EndBB);
+
+  void debugIR() const;
+
+  const ast::Program *Program_;
+  SymbolTableTy SymbolTable_;
+  ScopeTy ModuleScope_;
+  llvm::LLVMContext Context_;
+  llvm::Module Module_;
+  llvm::IRBuilder<> IRBuilder_;
+  std::unordered_map<const llvm::Function *, const ast::FunctionDeclaration *> LLVMToASTFunction_;
+  llvm::Value *LastValue_;
+  bool ShouldLoad_;
+  llvm::BasicBlock *ContinueTargetBB_;
+  llvm::BasicBlock *BreakTargetBB_;
 };
 
 } // namespace compyled::ir

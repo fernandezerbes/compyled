@@ -242,13 +242,13 @@ Token Tokenizer::consumeNextToken() {
                                  CurrLocation_);
 }
 
+const std::string_view Tokenizer::sourceFileName() const { return SourceFileName_; }
+
 Token Tokenizer::updateNextToken(Token &&NewToken) noexcept {
   const auto PrevToken = NextToken_;
   NextToken_ = std::move(NewToken);
   return PrevToken;
 }
-
-const std::string_view Tokenizer::sourceFileName() const { return SourceFileName_; }
 
 namespace detail {
 

@@ -153,11 +153,11 @@ IfExpr::IfExpr(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Expr> &&ExprIf
 
 void IfExpr::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
+Expr *IfExpr::condition() const { return Condition_.get(); }
+
 Expr *IfExpr::exprIfTrue() const { return ExprIfTrue_.get(); }
 
 Expr *IfExpr::exprIfFalse() const { return ExprIfFalse_.get(); }
-
-Expr *IfExpr::condition() const { return Condition_.get(); }
 
 ElifStmt::ElifStmt(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Block> &&ElifBlock)
     : Condition_(std::move(Condition)), ElifBlock_(std::move(ElifBlock)) {}
@@ -219,21 +219,21 @@ Block *WhileStmt::elseBlock() const { return ElseBlock_.get(); }
 
 GlobalStmt::GlobalStmt(std::vector<std::unique_ptr<Identifier>> Names) : Names_(std::move(Names)) {}
 
-std::span<const std::unique_ptr<Identifier>> GlobalStmt::names() const { return Names_; }
-
 void GlobalStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
-void PassStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
-
-void BreakStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
+std::span<const std::unique_ptr<Identifier>> GlobalStmt::names() const { return Names_; }
 
 void ContinueStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
 
+void BreakStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
+
+void PassStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
+
 ReturnStmt::ReturnStmt(std::unique_ptr<Expr> &&Expression) : Expression_(std::move(Expression)) {}
 
-Expr *ReturnStmt::expression() const { return Expression_.get(); }
-
 void ReturnStmt::accept(visitor::Visitor *Visitor) const { Visitor->visit(this); }
+
+Expr *ReturnStmt::expression() const { return Expression_.get(); }
 
 Program::Program(const std::string_view SourceFileName,
                  std::vector<std::unique_ptr<Stmt>> &&Statements)
@@ -251,8 +251,6 @@ template class Value<types::FloatType>;
 template class Value<types::BooleanType>;
 
 namespace visitor {
-
-void Visitor::visitChild(const ASTNode *Node) { Node->accept(this); }
 
 void Visitor::visit(const ASTNode *Node) {}
 
@@ -275,6 +273,12 @@ void Visitor::visit(const Parameter *Parameter) {
   visitChild(Parameter->type());
   if (Parameter->defaultValue()) {
     visitChild(Parameter->defaultValue());
+  }
+}
+
+void Visitor::visit(const Block *Block) {
+  for (const auto &Stmt : Block->statements()) {
+    visitChild(Stmt.get());
   }
 }
 
@@ -324,10 +328,9 @@ void Visitor::visit(const IfExpr *IfExpr) {
   visitChild(IfExpr->exprIfFalse());
 }
 
-void Visitor::visit(const Block *Block) {
-  for (const auto &Stmt : Block->statements()) {
-    visitChild(Stmt.get());
-  }
+void Visitor::visit(const ElifStmt *ElifStmt) {
+  visitChild(ElifStmt->condition());
+  visitChild(ElifStmt->elifBlock());
 }
 
 void Visitor::visit(const IfStmt *IfStmt) {
@@ -339,11 +342,6 @@ void Visitor::visit(const IfStmt *IfStmt) {
   if (IfStmt->elseBlock()) {
     visitChild(IfStmt->elseBlock());
   }
-}
-
-void Visitor::visit(const ElifStmt *ElifStmt) {
-  visitChild(ElifStmt->condition());
-  visitChild(ElifStmt->elifBlock());
 }
 
 void Visitor::visit(const ForStmt *ForStmt) {
@@ -392,6 +390,8 @@ void Visitor::visit(const Program *Program) {
     visitChild(Stmt.get());
   }
 }
+
+void Visitor::visitChild(const ASTNode *Node) { Node->accept(this); }
 
 } // namespace visitor
 

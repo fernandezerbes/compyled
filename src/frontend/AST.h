@@ -37,8 +37,6 @@ public:
 };
 
 template <typename T> class Value : public Expr {
-  T Value_;
-
 public:
   using Type = T;
 
@@ -48,11 +46,12 @@ public:
   void accept(visitor::Visitor *Visitor) const override;
 
   T get() const;
+
+private:
+  T Value_;
 };
 
 class ValueType : public ASTNode {
-  lexer::BaseType Type_;
-
 public:
   explicit ValueType(const lexer::BaseType Type);
   ~ValueType() override = default;
@@ -60,11 +59,12 @@ public:
   void accept(visitor::Visitor *Visitor) const override;
 
   lexer::BaseType get() const;
+
+private:
+  lexer::BaseType Type_;
 };
 
 class Identifier : public Expr {
-  std::string Name_;
-
 public:
   explicit Identifier(std::string &&Name);
   ~Identifier() override = default;
@@ -72,13 +72,12 @@ public:
   void accept(visitor::Visitor *Visitor) const override;
 
   const std::string_view name() const;
+
+private:
+  std::string Name_;
 };
 
 class Parameter : public ASTNode {
-  std::unique_ptr<Identifier> Name_;
-  std::unique_ptr<ValueType> Type_;
-  std::unique_ptr<Expr> Default_;
-
 public:
   Parameter(std::unique_ptr<Identifier> &&Name, std::unique_ptr<ValueType> &&Type,
             std::unique_ptr<Expr> &&Default);
@@ -89,11 +88,14 @@ public:
   const Identifier *name() const;
   const ValueType *type() const;
   const Expr *defaultValue() const;
+
+private:
+  std::unique_ptr<Identifier> Name_;
+  std::unique_ptr<ValueType> Type_;
+  std::unique_ptr<Expr> Default_;
 };
 
 class Block : public Stmt {
-  std::vector<std::unique_ptr<Stmt>> Statements_;
-
 public:
   explicit Block(std::vector<std::unique_ptr<Stmt>> &&Statements);
   ~Block() override = default;
@@ -103,14 +105,12 @@ public:
   std::span<const std::unique_ptr<Stmt>> statements() const;
   bool lacksReturnStmt() const;
   void addReturnStmt();
+
+private:
+  std::vector<std::unique_ptr<Stmt>> Statements_;
 };
 
 class FunctionDeclaration : public Stmt {
-  std::unique_ptr<Identifier> Name_;
-  std::vector<std::unique_ptr<Parameter>> Parameters_;
-  std::unique_ptr<ValueType> ReturnType_;
-  std::unique_ptr<Block> Body_;
-
 public:
   FunctionDeclaration(std::unique_ptr<Identifier> &&Name,
                       std::vector<std::unique_ptr<Parameter>> &&Parameters,
@@ -123,12 +123,15 @@ public:
   std::span<const std::unique_ptr<Parameter>> parameters() const;
   ValueType *returnType() const;
   Block *body() const;
+
+private:
+  std::unique_ptr<Identifier> Name_;
+  std::vector<std::unique_ptr<Parameter>> Parameters_;
+  std::unique_ptr<ValueType> ReturnType_;
+  std::unique_ptr<Block> Body_;
 };
 
 class FunctionCall : public Expr {
-  std::unique_ptr<Identifier> FunctionName_;
-  std::vector<std::unique_ptr<Expr>> Arguments_;
-
 public:
   FunctionCall(std::unique_ptr<Identifier> &&FunctionName,
                std::vector<std::unique_ptr<Expr>> &&Arguments);
@@ -138,13 +141,13 @@ public:
 
   Identifier *functionName() const;
   std::span<const std::unique_ptr<Expr>> arguments() const;
+
+private:
+  std::unique_ptr<Identifier> FunctionName_;
+  std::vector<std::unique_ptr<Expr>> Arguments_;
 };
 
 class BinaryOperation : public Expr {
-  std::unique_ptr<Expr> Lhs_;
-  std::unique_ptr<Expr> Rhs_;
-  const lexer::OperatorType Operator_;
-
 public:
   BinaryOperation(std::unique_ptr<Expr> &&Lhs, std::unique_ptr<Expr> &&Rhs,
                   const lexer::OperatorType Operator);
@@ -155,12 +158,14 @@ public:
   Expr *lhs() const;
   Expr *rhs() const;
   lexer::OperatorType operatorType() const;
+
+private:
+  std::unique_ptr<Expr> Lhs_;
+  std::unique_ptr<Expr> Rhs_;
+  const lexer::OperatorType Operator_;
 };
 
 class UnaryOperation : public Expr {
-  std::unique_ptr<Expr> Rhs_;
-  const lexer::OperatorType Operator_;
-
 public:
   UnaryOperation(std::unique_ptr<Expr> &&Rhs, const lexer::OperatorType Operator);
   ~UnaryOperation() override = default;
@@ -169,13 +174,13 @@ public:
 
   Expr *rhs() const;
   lexer::OperatorType operatorType() const;
+
+private:
+  std::unique_ptr<Expr> Rhs_;
+  const lexer::OperatorType Operator_;
 };
 
 class Augassign : public Stmt {
-  std::unique_ptr<Expr> Lhs_;
-  std::unique_ptr<Expr> Rhs_;
-  const lexer::OperatorType Operator_;
-
 public:
   Augassign(std::unique_ptr<Expr> &&Lhs, std::unique_ptr<Expr> &&Rhs,
             const lexer::OperatorType Operator);
@@ -186,13 +191,14 @@ public:
   Expr *lhs() const;
   Expr *rhs() const;
   lexer::OperatorType operatorType() const;
+
+private:
+  std::unique_ptr<Expr> Lhs_;
+  std::unique_ptr<Expr> Rhs_;
+  const lexer::OperatorType Operator_;
 };
 
 class TypedAssignment : public Stmt {
-  std::unique_ptr<Expr> Lhs_;
-  std::unique_ptr<Expr> Rhs_;
-  std::unique_ptr<ValueType> Type_;
-
 public:
   TypedAssignment(std::unique_ptr<Expr> &&Lhs, std::unique_ptr<Expr> &&Rhs,
                   std::unique_ptr<ValueType> &&Type);
@@ -203,12 +209,14 @@ public:
   Expr *lhs() const;
   Expr *rhs() const;
   ValueType *type() const;
+
+private:
+  std::unique_ptr<Expr> Lhs_;
+  std::unique_ptr<Expr> Rhs_;
+  std::unique_ptr<ValueType> Type_;
 };
 
 class Assignment : public Stmt {
-  std::vector<std::unique_ptr<Expr>> Lhss_;
-  std::unique_ptr<Expr> Rhs_;
-
 public:
   Assignment(std::vector<std::unique_ptr<Expr>> &&Lhss, std::unique_ptr<Expr> &&Rhs);
   ~Assignment() override = default;
@@ -217,13 +225,13 @@ public:
 
   std::span<const std::unique_ptr<Expr>> lhss() const;
   Expr *rhs() const;
+
+private:
+  std::vector<std::unique_ptr<Expr>> Lhss_;
+  std::unique_ptr<Expr> Rhs_;
 };
 
 class IfExpr : public Expr {
-  std::unique_ptr<Expr> Condition_;
-  std::unique_ptr<Expr> ExprIfTrue_;
-  std::unique_ptr<Expr> ExprIfFalse_;
-
 public:
   IfExpr(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Expr> &&ExprIfTrue,
          std::unique_ptr<Expr> &&ExprIfFalse);
@@ -231,15 +239,17 @@ public:
 
   void accept(visitor::Visitor *Visitor) const override;
 
+  Expr *condition() const;
   Expr *exprIfTrue() const;
   Expr *exprIfFalse() const;
-  Expr *condition() const;
+
+private:
+  std::unique_ptr<Expr> Condition_;
+  std::unique_ptr<Expr> ExprIfTrue_;
+  std::unique_ptr<Expr> ExprIfFalse_;
 };
 
 class ElifStmt : public Stmt {
-  std::unique_ptr<Expr> Condition_;
-  std::unique_ptr<Block> ElifBlock_;
-
 public:
   ElifStmt(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Block> &&ElifBlock);
   ~ElifStmt() override = default;
@@ -248,14 +258,13 @@ public:
 
   Expr *condition() const;
   Block *elifBlock() const;
+
+private:
+  std::unique_ptr<Expr> Condition_;
+  std::unique_ptr<Block> ElifBlock_;
 };
 
 class IfStmt : public Stmt {
-  std::unique_ptr<Expr> Condition_;
-  std::unique_ptr<Block> IfBlock_;
-  std::vector<std::unique_ptr<ElifStmt>> ElifStmts_;
-  std::unique_ptr<Block> ElseBlock_;
-
 public:
   IfStmt(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Block> &&IfBlock,
          std::vector<std::unique_ptr<ElifStmt>> &&ElifStmts, std::unique_ptr<Block> &&ElseBlock);
@@ -267,16 +276,15 @@ public:
   Block *ifBlock() const;
   std::span<const std::unique_ptr<ElifStmt>> elifStmts() const;
   Block *elseBlock() const;
+
+private:
+  std::unique_ptr<Expr> Condition_;
+  std::unique_ptr<Block> IfBlock_;
+  std::vector<std::unique_ptr<ElifStmt>> ElifStmts_;
+  std::unique_ptr<Block> ElseBlock_;
 };
 
 class ForStmt : public Stmt {
-  std::unique_ptr<Identifier> LoopVariable_;
-  std::unique_ptr<Expr> Start_;
-  std::unique_ptr<Expr> Stop_;
-  std::unique_ptr<Expr> Step_;
-  std::unique_ptr<Block> MainBlock_;
-  std::unique_ptr<Block> ElseBlock_;
-
 public:
   ForStmt(std::unique_ptr<Identifier> &&LoopVariable, std::unique_ptr<Expr> &&Start,
           std::unique_ptr<Expr> &&Stop, std::unique_ptr<Expr> &&Step,
@@ -291,13 +299,17 @@ public:
   Expr *step() const;
   Block *block() const;
   Block *elseBlock() const;
+
+private:
+  std::unique_ptr<Identifier> LoopVariable_;
+  std::unique_ptr<Expr> Start_;
+  std::unique_ptr<Expr> Stop_;
+  std::unique_ptr<Expr> Step_;
+  std::unique_ptr<Block> MainBlock_;
+  std::unique_ptr<Block> ElseBlock_;
 };
 
 class WhileStmt : public Stmt {
-  std::unique_ptr<Expr> Condition_;
-  std::unique_ptr<Block> MainBlock_;
-  std::unique_ptr<Block> ElseBlock_;
-
 public:
   WhileStmt(std::unique_ptr<Expr> &&Condition, std::unique_ptr<Block> &&MainBlock,
             std::unique_ptr<Block> &&ElseBlock);
@@ -308,11 +320,14 @@ public:
   Expr *condition() const;
   Block *block() const;
   Block *elseBlock() const;
+
+private:
+  std::unique_ptr<Expr> Condition_;
+  std::unique_ptr<Block> MainBlock_;
+  std::unique_ptr<Block> ElseBlock_;
 };
 
 class GlobalStmt : public Stmt {
-  std::vector<std::unique_ptr<Identifier>> Names_;
-
 public:
   explicit GlobalStmt(std::vector<std::unique_ptr<Identifier>> Names);
   ~GlobalStmt() override = default;
@@ -320,6 +335,9 @@ public:
   void accept(visitor::Visitor *Visitor) const override;
 
   std::span<const std::unique_ptr<Identifier>> names() const;
+
+private:
+  std::vector<std::unique_ptr<Identifier>> Names_;
 };
 
 class ContinueStmt : public Stmt {
@@ -344,8 +362,6 @@ public:
 };
 
 class ReturnStmt : public Stmt {
-  std::unique_ptr<Expr> Expression_;
-
 public:
   explicit ReturnStmt(std::unique_ptr<Expr> &&Expression);
   ~ReturnStmt() override = default;
@@ -353,12 +369,12 @@ public:
   void accept(visitor::Visitor *Visitor) const override;
 
   Expr *expression() const;
+
+private:
+  std::unique_ptr<Expr> Expression_;
 };
 
 class Program : public ASTNode {
-  std::string SourceFileName_;
-  std::vector<std::unique_ptr<Stmt>> Statements_;
-
 public:
   Program() = default;
   Program(const std::string_view SourceFileName, std::vector<std::unique_ptr<Stmt>> &&Statements);
@@ -368,14 +384,15 @@ public:
 
   const std::string_view sourceFileName() const;
   std::span<const std::unique_ptr<Stmt>> statements() const;
+
+private:
+  std::string SourceFileName_;
+  std::vector<std::unique_ptr<Stmt>> Statements_;
 };
 
 namespace visitor {
 
 class Visitor {
-protected:
-  void visitChild(const ASTNode *Node);
-
 public:
   virtual ~Visitor() = default;
   virtual void visit(const ASTNode *Node);
@@ -387,6 +404,7 @@ public:
   virtual void visit(const ValueType *ValueType);
   virtual void visit(const Identifier *Identifier);
   virtual void visit(const Parameter *Parameter);
+  virtual void visit(const Block *Block);
   virtual void visit(const FunctionDeclaration *FunctionDeclaration);
   virtual void visit(const FunctionCall *FunctionCall);
   virtual void visit(const BinaryOperation *BinaryOperation);
@@ -395,9 +413,8 @@ public:
   virtual void visit(const TypedAssignment *TypedAssignment);
   virtual void visit(const Assignment *Assignment);
   virtual void visit(const IfExpr *IfExpr);
-  virtual void visit(const Block *Block);
-  virtual void visit(const IfStmt *IfStmt);
   virtual void visit(const ElifStmt *ElifStmt);
+  virtual void visit(const IfStmt *IfStmt);
   virtual void visit(const ForStmt *ForStmt);
   virtual void visit(const WhileStmt *WhileStmt);
   virtual void visit(const GlobalStmt *GlobalStmt);
@@ -406,6 +423,9 @@ public:
   virtual void visit(const PassStmt *PassStmt);
   virtual void visit(const ReturnStmt *ReturnStmt);
   virtual void visit(const Program *Program);
+
+protected:
+  void visitChild(const ASTNode *Node);
 };
 
 } // namespace visitor

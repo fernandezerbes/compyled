@@ -111,8 +111,8 @@ using namespace ast;
 IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), ModuleScope_(SymbolTable_), Context_(),
       Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_),
-      LLVMToASTFunction_(), LastValue_(), ShouldLoad_(true), BreakTargetBB_(nullptr),
-      ContinueTargetBB_(nullptr) {
+      LLVMToASTFunction_(), LastValue_(), ShouldLoad_(true), ContinueTargetBB_(nullptr),
+      BreakTargetBB_(nullptr) {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -507,6 +507,32 @@ llvm::Type *IRGenerator::astToIrType(const lexer::BaseType Type) {
   std::unreachable();
 }
 
+llvm::Function *IRGenerator::makeMainFunction() {
+  auto *ReturnType = llvm::Type::getInt32Ty(Context_);
+  auto *FunctionType = llvm::FunctionType::get(ReturnType, /*isVarArg*/ false);
+  static constexpr auto FunctionName = "main";
+  auto *Function = llvm::Function::Create(
+      FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
+  SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, Function);
+  auto *EntryBB =
+      llvm::BasicBlock::Create(Context_, llvm::StringRef(FunctionName) + ".entry", Function);
+  IRBuilder_.SetInsertPoint(EntryBB);
+  return Function;
+}
+
+llvm::Function *IRGenerator::makePrintFExternalFunction() {
+  // Matches printf definition in https://man7.org/linux/man-pages/man3/printf.3.html
+  auto *ReturnType = llvm::Type::getInt32Ty(Context_);
+  // The only mandatory argument to printf is the format string, which is an opaque pointer.
+  std::vector<llvm::Type *> ArgTypes = {llvm::PointerType::get(Context_, 0)};
+  auto *FunctionType = llvm::FunctionType::get(ReturnType, ArgTypes, /*isVarArg*/ true);
+  static constexpr auto FunctionName = "printf";
+  auto *Function = llvm::Function::Create(
+      FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
+  SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, Function);
+  return Function;
+}
+
 llvm::Value *IRGenerator::evaluate(const Expr *Expr) {
   LastValue_ = nullptr;
   visitChild(Expr);
@@ -544,126 +570,6 @@ void IRGenerator::storeValue(const Expr *Lhs, llvm::Value *Value) {
   assert(LhsAllocInst->getAllocatedType() == Value->getType() &&
          "Lhs and Rhs must have the same type");
   IRBuilder_.CreateStore(Value, LhsValue);
-}
-
-llvm::Function *IRGenerator::makeMainFunction() {
-  auto *ReturnType = llvm::Type::getInt32Ty(Context_);
-  auto *FunctionType = llvm::FunctionType::get(ReturnType, /*isVarArg*/ false);
-  static constexpr auto FunctionName = "main";
-  auto *Function = llvm::Function::Create(
-      FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
-  SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, Function);
-  auto *EntryBB =
-      llvm::BasicBlock::Create(Context_, llvm::StringRef(FunctionName) + ".entry", Function);
-  IRBuilder_.SetInsertPoint(EntryBB);
-  return Function;
-}
-
-llvm::Function *IRGenerator::makePrintFExternalFunction() {
-  // Matches printf definition in https://man7.org/linux/man-pages/man3/printf.3.html
-  auto *ReturnType = llvm::Type::getInt32Ty(Context_);
-  // The only mandatory argument to printf is the format string, which is an opaque pointer.
-  std::vector<llvm::Type *> ArgTypes = {llvm::PointerType::get(Context_, 0)};
-  auto *FunctionType = llvm::FunctionType::get(ReturnType, ArgTypes, /*isVarArg*/ true);
-  static constexpr auto FunctionName = "printf";
-  auto *Function = llvm::Function::Create(
-      FunctionType, llvm::Function::LinkageTypes::ExternalLinkage, FunctionName, Module_);
-  SymbolTable_.insertIntoScope(&ModuleScope_, FunctionName, Function);
-  return Function;
-}
-
-void IRGenerator::createPrintCall(const FunctionCall *FunctionCall) {
-  const auto ArgsCount = FunctionCall->arguments().size();
-  auto ArgValues = std::vector<llvm::Value *>(ArgsCount + 1uz);
-  // Python's print function prints whitespace-separated values.
-  // The formatting string will have 3 characters per argument ('%' + ['f','d','s'] + whitespace
-  // or newline), except for the last arguments that needs only two (no whitespace);
-  const auto StringSize = ArgsCount > 0 ? ArgsCount * 3 : 1;
-  auto FormatString = std::string(StringSize, ' ');
-  auto Pos = 0uz;
-  for (const auto &[Index, Arg] : FunctionCall->arguments() | std::views::enumerate) {
-    auto *ArgValue = evaluate(Arg.get());
-    FormatString[Pos] = '%';
-    if (ArgValue->getType()->isFloatingPointTy()) {
-      FormatString[Pos + 1] = 'f';
-    } else if (ArgValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      FormatString[Pos + 1] = 'd';
-    } else if (ArgValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      // Python prints boolean values as 'True' or 'False'
-      ArgValue = createBooleanString(ArgValue);
-      FormatString[Pos + 1] = 's';
-    }
-    Pos += 3uz;
-    ArgValues[Index + 1] = ArgValue;
-  }
-  // Python's print function always prints a newline at the end
-  FormatString[StringSize - 1] = '\n';
-  // The first argument to printf is the formatting string
-  ArgValues.front() = IRBuilder_.CreateGlobalString(FormatString, "print.fmt");
-
-  // Create the printf declaration only when the function doesn't exist.
-  // As a result, we only create the printf declaration if the program has at least one call to
-  // print.
-  auto *PrintFFunction = static_cast<llvm::Function *>(SymbolTable_.lookup("printf"));
-  if (!PrintFFunction) {
-    PrintFFunction = makePrintFExternalFunction();
-  }
-
-  LastValue_ = IRBuilder_.CreateCall(PrintFFunction, ArgValues);
-}
-
-llvm::Value *IRGenerator::createBooleanString(llvm::Value *BooleanValue) {
-  auto *ExprEntryBB = IRBuilder_.GetInsertBlock();
-
-  // Defer setting the parent so that they appear in top-down order with intermediate blocks.
-  auto *IfThenBB = llvm::BasicBlock::Create(Context_, "ifexpr.then");
-  auto *IfElseBB = llvm::BasicBlock::Create(Context_, "ifexpr.else");
-  auto *IfEndBB = llvm::BasicBlock::Create(Context_, "ifexpr.end");
-
-  // Emit the if.then and if.else expressions, but do not branch to the if.end block yet.
-  // We first need to have both expressions evaluated so that we know the type of the temporary
-  // variable where we store the result.
-  auto *Function = ExprEntryBB->getParent();
-  Function->insert(Function->end(), IfThenBB);
-  IRBuilder_.SetInsertPoint(IfThenBB);
-  auto *IfThenValue = IRBuilder_.CreateGlobalString("True");
-
-  Function->insert(Function->end(), IfElseBB);
-  IRBuilder_.SetInsertPoint(IfElseBB);
-  auto *IfElseValue = IRBuilder_.CreateGlobalString("False");
-
-  return selectValue(BooleanValue, IfThenValue, IfElseValue, ExprEntryBB, IfThenBB, IfElseBB,
-                     IfEndBB);
-}
-
-llvm::Value *IRGenerator::selectValue(llvm::Value *ConditionValue, llvm::Value *IfThenValue,
-                                      llvm::Value *IfElseValue, llvm::BasicBlock *ExprEntryBB,
-                                      llvm::BasicBlock *IfThenBB, llvm::BasicBlock *IfElseBB,
-                                      llvm::BasicBlock *IfEndBB) {
-  // We evaluated both expressions and now know the type of the result, so we can allocate it and
-  // then branch.
-  assert(IfThenValue->getType() == IfElseValue->getType() &&
-         "Left and right types of the if expression must be the same");
-  IRBuilder_.SetInsertPoint(ExprEntryBB);
-  constexpr auto TEMP_VAR_NAME = "ifexpr.res";
-  allocateVariable(TEMP_VAR_NAME, IfElseValue->getType());
-  IRBuilder_.CreateCondBr(ConditionValue, IfThenBB, IfElseBB);
-
-  // Now that the result temporary is allocated, we can store the result of both branches into it.
-  auto *TempAddr = SymbolTable_.lookup(TEMP_VAR_NAME);
-  IRBuilder_.SetInsertPoint(IfThenBB);
-  IRBuilder_.CreateStore(IfThenValue, TempAddr);
-  IRBuilder_.CreateBr(IfEndBB);
-
-  IRBuilder_.SetInsertPoint(IfElseBB);
-  IRBuilder_.CreateStore(IfElseValue, TempAddr);
-  IRBuilder_.CreateBr(IfEndBB);
-
-  // Finally, we load the result from the allocated address.
-  auto *Function = ExprEntryBB->getParent();
-  Function->insert(Function->end(), IfEndBB);
-  IRBuilder_.SetInsertPoint(IfEndBB);
-  return loadValue(TempAddr, TEMP_VAR_NAME);
 }
 
 llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Value *RhsValue,
@@ -841,6 +747,100 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
   }
 
   return Value;
+}
+
+llvm::Value *IRGenerator::selectValue(llvm::Value *ConditionValue, llvm::Value *IfThenValue,
+                                      llvm::Value *IfElseValue, llvm::BasicBlock *ExprEntryBB,
+                                      llvm::BasicBlock *IfThenBB, llvm::BasicBlock *IfElseBB,
+                                      llvm::BasicBlock *IfEndBB) {
+  // We evaluated both expressions and now know the type of the result, so we can allocate it and
+  // then branch.
+  assert(IfThenValue->getType() == IfElseValue->getType() &&
+         "Left and right types of the if expression must be the same");
+  IRBuilder_.SetInsertPoint(ExprEntryBB);
+  constexpr auto TEMP_VAR_NAME = "ifexpr.res";
+  allocateVariable(TEMP_VAR_NAME, IfElseValue->getType());
+  IRBuilder_.CreateCondBr(ConditionValue, IfThenBB, IfElseBB);
+
+  // Now that the result temporary is allocated, we can store the result of both branches into it.
+  auto *TempAddr = SymbolTable_.lookup(TEMP_VAR_NAME);
+  IRBuilder_.SetInsertPoint(IfThenBB);
+  IRBuilder_.CreateStore(IfThenValue, TempAddr);
+  IRBuilder_.CreateBr(IfEndBB);
+
+  IRBuilder_.SetInsertPoint(IfElseBB);
+  IRBuilder_.CreateStore(IfElseValue, TempAddr);
+  IRBuilder_.CreateBr(IfEndBB);
+
+  // Finally, we load the result from the allocated address.
+  auto *Function = ExprEntryBB->getParent();
+  Function->insert(Function->end(), IfEndBB);
+  IRBuilder_.SetInsertPoint(IfEndBB);
+  return loadValue(TempAddr, TEMP_VAR_NAME);
+}
+
+void IRGenerator::createPrintCall(const FunctionCall *FunctionCall) {
+  const auto ArgsCount = FunctionCall->arguments().size();
+  auto ArgValues = std::vector<llvm::Value *>(ArgsCount + 1uz);
+  // Python's print function prints whitespace-separated values.
+  // The formatting string will have 3 characters per argument ('%' + ['f','d','s'] + whitespace
+  // or newline), except for the last arguments that needs only two (no whitespace);
+  const auto StringSize = ArgsCount > 0 ? ArgsCount * 3 : 1;
+  auto FormatString = std::string(StringSize, ' ');
+  auto Pos = 0uz;
+  for (const auto &[Index, Arg] : FunctionCall->arguments() | std::views::enumerate) {
+    auto *ArgValue = evaluate(Arg.get());
+    FormatString[Pos] = '%';
+    if (ArgValue->getType()->isFloatingPointTy()) {
+      FormatString[Pos + 1] = 'f';
+    } else if (ArgValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
+      FormatString[Pos + 1] = 'd';
+    } else if (ArgValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+      // Python prints boolean values as 'True' or 'False'
+      ArgValue = createBooleanString(ArgValue);
+      FormatString[Pos + 1] = 's';
+    }
+    Pos += 3uz;
+    ArgValues[Index + 1] = ArgValue;
+  }
+  // Python's print function always prints a newline at the end
+  FormatString[StringSize - 1] = '\n';
+  // The first argument to printf is the formatting string
+  ArgValues.front() = IRBuilder_.CreateGlobalString(FormatString, "print.fmt");
+
+  // Create the printf declaration only when the function doesn't exist.
+  // As a result, we only create the printf declaration if the program has at least one call to
+  // print.
+  auto *PrintFFunction = static_cast<llvm::Function *>(SymbolTable_.lookup("printf"));
+  if (!PrintFFunction) {
+    PrintFFunction = makePrintFExternalFunction();
+  }
+
+  LastValue_ = IRBuilder_.CreateCall(PrintFFunction, ArgValues);
+}
+
+llvm::Value *IRGenerator::createBooleanString(llvm::Value *BooleanValue) {
+  auto *ExprEntryBB = IRBuilder_.GetInsertBlock();
+
+  // Defer setting the parent so that they appear in top-down order with intermediate blocks.
+  auto *IfThenBB = llvm::BasicBlock::Create(Context_, "ifexpr.then");
+  auto *IfElseBB = llvm::BasicBlock::Create(Context_, "ifexpr.else");
+  auto *IfEndBB = llvm::BasicBlock::Create(Context_, "ifexpr.end");
+
+  // Emit the if.then and if.else expressions, but do not branch to the if.end block yet.
+  // We first need to have both expressions evaluated so that we know the type of the temporary
+  // variable where we store the result.
+  auto *Function = ExprEntryBB->getParent();
+  Function->insert(Function->end(), IfThenBB);
+  IRBuilder_.SetInsertPoint(IfThenBB);
+  auto *IfThenValue = IRBuilder_.CreateGlobalString("True");
+
+  Function->insert(Function->end(), IfElseBB);
+  IRBuilder_.SetInsertPoint(IfElseBB);
+  auto *IfElseValue = IRBuilder_.CreateGlobalString("False");
+
+  return selectValue(BooleanValue, IfThenValue, IfElseValue, ExprEntryBB, IfThenBB, IfElseBB,
+                     IfEndBB);
 }
 
 void IRGenerator::emitIfThen(const Expr *Condition, const Block *TakenBlock, const bool HasElseStmt,

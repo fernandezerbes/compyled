@@ -79,6 +79,10 @@ public:
     Log.emplace_back("param");
     Visitor::visit(N);
   }
+  void visit(const Block *N) override {
+    Log.emplace_back("block");
+    Visitor::visit(N);
+  }
   void visit(const FunctionDeclaration *N) override {
     Log.emplace_back("def");
     Visitor::visit(N);
@@ -111,16 +115,12 @@ public:
     Log.emplace_back("ifexpr");
     Visitor::visit(N);
   }
-  void visit(const Block *N) override {
-    Log.emplace_back("block");
+  void visit(const ElifStmt *N) override {
+    Log.emplace_back("elif");
     Visitor::visit(N);
   }
   void visit(const IfStmt *N) override {
     Log.emplace_back("if");
-    Visitor::visit(N);
-  }
-  void visit(const ElifStmt *N) override {
-    Log.emplace_back("elif");
     Visitor::visit(N);
   }
   void visit(const ForStmt *N) override {

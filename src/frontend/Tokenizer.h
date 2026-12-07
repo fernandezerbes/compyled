@@ -139,18 +139,6 @@ struct Token {
 };
 
 class Tokenizer {
-  std::string SourceFileName_{};
-  std::string Source_{};
-  std::size_t CurrPos_{};
-  std::stack<std::size_t> IndentStack_{};
-  types::SourceLocation CurrLocation_{};
-  // Keeps the value of the next token at all times.
-  // Updated every time `consumeNextToken` is called.
-  Token NextToken_;
-
-  // Return NextToken_ and then update NextToken with the NewToken value.
-  Token updateNextToken(Token &&NewToken) noexcept;
-
 public:
   // Constructors throw if the Source have no valid tokens.
   Tokenizer(const std::string_view SourceFileName, std::string &&Source);
@@ -162,6 +150,19 @@ public:
   [[maybe_unused]] Token consumeNextToken();
 
   const std::string_view sourceFileName() const;
+
+private:
+  // Return NextToken_ and then update NextToken with the NewToken value.
+  Token updateNextToken(Token &&NewToken) noexcept;
+
+  std::string SourceFileName_{};
+  std::string Source_{};
+  std::size_t CurrPos_{};
+  std::stack<std::size_t> IndentStack_{};
+  types::SourceLocation CurrLocation_{};
+  // Keeps the value of the next token at all times.
+  // Updated every time `consumeNextToken` is called.
+  Token NextToken_;
 };
 
 namespace detail {

@@ -7,22 +7,16 @@
 using namespace compyled;
 
 TEST(Basic, CanGenerateIR) {
-  // lexer::Tokenizer Tokenizer(
-  //     "source.py", "def foo(a: int, b: float, c: bool) -> float:\n    b = a ** c\n    return
-  //     b\n");
-  // lexer::Tokenizer Tokenizer("source.py",
-  //                            "def foo(a: int, b: float, c: bool) -> float:\n    b = a + b\n    a
-  //                            = " "a + c\n    b = c + b\n    b = a + b\n    return b\n");
-
-  // lexer::Tokenizer Tokenizer(
-  //     "source.py", "def foo(a: int) -> int:\n    if a > 10:\n        return 5\n    elif "
-  //                  "a > 7:\n        return 6\n    else:\n        return 1\n    return 123\n");
-  lexer::Tokenizer Tokenizer("source.py",
-                             "def foo(a: int) -> int:\n    if a > 10:\n        a = 10\n    elif a "
-                             "> 7:\n        a = 7\n    else:\n        a = 1\n    return 123\n");
-
-  // lexer::Tokenizer Tokenizer("source.py", "def foo(a: int) -> int:    return a\nfoo(666)\n");
-
+  lexer::Tokenizer Tokenizer("source.py", "def fibonacci(n: int) -> int:\n"
+                                          "    a: int = 0\n"
+                                          "    b: int = 1\n"
+                                          "    for i in range(n):\n"
+                                          "        tempa: int = a\n"
+                                          "        tempb: int = b\n"
+                                          "        a = tempb\n"
+                                          "        b = tempa + tempb\n"
+                                          "    return a\n"
+                                          "print(fibonacci(40))\n");
   auto Program = parser::parseFile(Tokenizer);
   auto Generator = ir::IRGenerator(Program.get());
   Generator.generate();

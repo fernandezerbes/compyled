@@ -209,8 +209,7 @@ void IRGenerator::visit(const FunctionCall *FunctionCall) {
       Args[Index] = evaluate(Parameter->defaultValue());
     }
   }
-  IRBuilder_.CreateCall(static_cast<llvm::Function *>(FunctionValue)->getFunctionType(),
-                        FunctionValue, Args, llvm::StringRef(FunctionName) + ".call");
+  LastValue_ = IRBuilder_.CreateCall(FunctionValue, Args, llvm::StringRef(FunctionName) + ".ret");
 }
 
 void IRGenerator::visit(const BinaryOperation *BinaryOperation) {

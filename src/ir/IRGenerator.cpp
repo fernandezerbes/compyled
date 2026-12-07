@@ -396,7 +396,45 @@ void IRGenerator::visit(const ForStmt *ForStmt) {
   ContinueTargetBB_ = PrevContinueTargetBB;
 }
 
-// void IRGenerator::visit(const WhileStmt *WhileStmt) {}
+void IRGenerator::visit(const WhileStmt *WhileStmt) {
+  auto *Function = IRBuilder_.GetInsertBlock()->getParent();
+  auto *WhileCondBB = llvm::BasicBlock::Create(Context_, "while.cond", Function);
+  auto *WhileBodyBB = llvm::BasicBlock::Create(Context_, "while.body", Function);
+
+  // Defer setting the parent of while.else and while.end so that they appear after the body blocks
+  // in the IR.
+  llvm::BasicBlock *WhileElseBB = nullptr;
+  if (WhileStmt->elseBlock()) {
+    WhileElseBB = llvm::BasicBlock::Create(Context_, "while.else");
+  }
+  auto *WhileEndBB = llvm::BasicBlock::Create(Context_, "while.end");
+  auto *NotTakenBB = WhileElseBB ? WhileElseBB : WhileEndBB;
+  auto *PrevBreakTargetBB = BreakTargetBB_;
+  BreakTargetBB_ = WhileEndBB;
+  auto *PrevContinueTargetBB = ContinueTargetBB_;
+  ContinueTargetBB_ = WhileCondBB;
+
+  IRBuilder_.CreateBr(WhileCondBB);
+  IRBuilder_.SetInsertPoint(WhileCondBB);
+  auto [ConditionNode, ConditionValue] = evaluate(WhileStmt->condition());
+  IRBuilder_.CreateCondBr(ConditionValue, WhileBodyBB, NotTakenBB);
+
+  IRBuilder_.SetInsertPoint(WhileBodyBB);
+  visitChild(WhileStmt->block());
+  IRBuilder_.CreateBr(WhileCondBB);
+
+  if (WhileElseBB) {
+    Function->insert(Function->end(), WhileElseBB);
+    IRBuilder_.SetInsertPoint(WhileElseBB);
+    visitChild(WhileStmt->elseBlock());
+    IRBuilder_.CreateBr(WhileEndBB);
+  }
+
+  Function->insert(Function->end(), WhileEndBB);
+  IRBuilder_.SetInsertPoint(WhileEndBB);
+  BreakTargetBB_ = PrevBreakTargetBB;
+  ContinueTargetBB_ = PrevContinueTargetBB;
+}
 
 // void IRGenerator::visit(const GlobalStmt *GlobalStmt) {
 //   // SymbolTable_.insertIntoScope(GlobalScope_)

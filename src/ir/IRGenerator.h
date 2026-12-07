@@ -77,7 +77,7 @@ public:
   void visit(const ast::IfStmt *IfStmt) override;
   // void visit(const ast::ElifStmt *ElifStmt) override;
   void visit(const ast::ForStmt *ForStmt) override;
-  // void visit(const ast::WhileStmt *WhileStmt) override;
+  void visit(const ast::WhileStmt *WhileStmt) override;
   // void visit(const ast::GlobalStmt *GlobalStmt) override;
   void visit(const ast::ContinueStmt *ContinueStmt) override;
   void visit(const ast::BreakStmt *BreakStmt) override;

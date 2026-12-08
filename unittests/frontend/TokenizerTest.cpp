@@ -652,37 +652,37 @@ TEST(TokenizerWhitespace, NoWhitespaceTokensAreEverEmitted) {
   }
 }
 
-TEST(TokenizerComments, DISABLED_CommentOnlySourceProducesNoTokens) {
+TEST(TokenizerComments, CommentOnlySourceProducesNoTokens) {
   expectTokens("# a comment", {Eof()});
   expectTokens("# a comment\n", {Eof()});
   expectTokens("#", {Eof()});
   expectTokens("#\n#\n#\n", {Eof()});
 }
 
-TEST(TokenizerComments, DISABLED_TrailingCommentIsIgnored) {
+TEST(TokenizerComments, TrailingCommentIsIgnored) {
   expectTokens("x # comment", {Id("x"), Eof()});
   expectTokens("x = 1  # comment\n", {Id("x"), Op(OperatorType::Assign), Int(1), NL(), Eof()});
   expectTokens("x = 1# comment\n", {Id("x"), Op(OperatorType::Assign), Int(1), NL(), Eof()});
 }
 
-TEST(TokenizerComments, DISABLED_CommentMayContainAnyCharacter) {
+TEST(TokenizerComments, CommentMayContainAnyCharacter) {
   expectTokens("x # $ ? ` \\ ' \" @ . if def 1abc 0b2\n", {Id("x"), NL(), Eof()});
 }
 
-TEST(TokenizerComments, DISABLED_CommentEndsAtNewLine) {
+TEST(TokenizerComments, CommentEndsAtNewLine) {
   expectTokens("# first\nx\n# second\ny\n", {Id("x"), NL(), Id("y"), NL(), Eof()});
 }
 
-TEST(TokenizerComments, DISABLED_CommentLinesBetweenStatementsProduceNoNewLines) {
+TEST(TokenizerComments, CommentLinesBetweenStatementsProduceNoNewLines) {
   expectTokens("a\n# c\n# d\nb\n", {Id("a"), NL(), Id("b"), NL(), Eof()});
 }
 
-TEST(TokenizerComments, DISABLED_IndentedCommentLineProducesNoTokens) {
+TEST(TokenizerComments, IndentedCommentLineProducesNoTokens) {
   expectTokens("    # comment\nx\n", {Id("x"), NL(), Eof()});
   expectTokens("  # comment\nx\n", {Id("x"), NL(), Eof()});
 }
 
-TEST(TokenizerComments, DISABLED_HashInsideExpressionStartsComment) {
+TEST(TokenizerComments, HashInsideExpressionStartsComment) {
   expectTokens("a + # b\n", {Id("a"), Op(OperatorType::Add), NL(), Eof()});
 }
 
@@ -828,7 +828,7 @@ TEST(TokenizerIndentation, WhitespaceOnlyLinesInsideBlockDoNotAffectIndentation)
                 NL(), Id("c"), NL(), Dedent(4), Eof()});
 }
 
-TEST(TokenizerIndentation, DISABLED_CommentLinesInsideBlockDoNotAffectIndentation) {
+TEST(TokenizerIndentation, CommentLinesInsideBlockDoNotAffectIndentation) {
   expectTokens("if a:\n    b\n# c\n    d\n",
                {Kw(KeywordType::If), Id("a"), Delim(DelimiterType::Colon), NL(), Indent(4), Id("b"),
                 NL(), Id("d"), NL(), Dedent(4), Eof()});
@@ -837,7 +837,7 @@ TEST(TokenizerIndentation, DISABLED_CommentLinesInsideBlockDoNotAffectIndentatio
                 NL(), Id("d"), NL(), Dedent(4), Eof()});
 }
 
-TEST(TokenizerIndentation, DISABLED_CommentAfterColonDoesNotAffectIndentation) {
+TEST(TokenizerIndentation, CommentAfterColonDoesNotAffectIndentation) {
   expectTokens("if a:  # c\n    b\n", {Kw(KeywordType::If), Id("a"), Delim(DelimiterType::Colon),
                                        NL(), Indent(4), Id("b"), NL(), Dedent(4), Eof()});
 }
@@ -938,7 +938,7 @@ TEST(TokenizerLocations, LinesAreCountedAcrossManyLines) {
   expectLocation(Tokens[6], 3, 0);
 }
 
-TEST(TokenizerLocations, DISABLED_BlankAndCommentLinesAreCounted) {
+TEST(TokenizerLocations, BlankAndCommentLinesAreCounted) {
   const auto Tokens = tokensOf("\n# comment\n\n   \nx\n");
   ASSERT_GE(Tokens.size(), 1u);
   expectLocation(Tokens[0], 4, 0);
@@ -954,7 +954,7 @@ TEST(TokenizerLocations, IndentationAdvancesColumn) {
   expectLocation(Tokens[7], 3, 4);
 }
 
-TEST(TokenizerLocations, DISABLED_TokenAfterTrailingCommentIsOnNextLine) {
+TEST(TokenizerLocations, TokenAfterTrailingCommentIsOnNextLine) {
   const auto Tokens = tokensOf("a # comment\nb");
   ASSERT_GE(Tokens.size(), 3u);
   expectLocation(Tokens[2], 1, 0);
@@ -1286,7 +1286,7 @@ TEST(TokenizerPrograms, RecursiveFunction) {
                 Eof()});
 }
 
-TEST(TokenizerPrograms, DISABLED_ModuleWithGlobalsFunctionsCommentsAndBlankLines) {
+TEST(TokenizerPrograms, ModuleWithGlobalsFunctionsCommentsAndBlankLines) {
   expectTokens("# Counter module\n"
                "counter: int = 0\n"
                "\n"

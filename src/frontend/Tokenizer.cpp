@@ -110,6 +110,13 @@ Token Tokenizer::consumeNextToken() {
       CurrPos_++;
       CurrLocation_.Column++;
       WhitespaceCount++;
+    } else if (Source_[CurrPos_] == '#') {
+      // TODO: Support comments
+      // ... comments, leaving the newline to be handled as any other one
+      while (CurrPos_ < Source_.size() && Source_[CurrPos_] != '\n') {
+        CurrPos_++;
+        CurrLocation_.Column++;
+      }
     } else if ((NoPrevToken || PrevTokenIsNewLine) && Source_[CurrPos_] == '\n') {
       // ... and fully empty lines
       CurrPos_++;
@@ -119,6 +126,11 @@ Token Tokenizer::consumeNextToken() {
     } else {
       break;
     }
+  }
+
+  // Whitespaces and comments at the end of the source don't indent anything.
+  if (CurrPos_ == Source_.size()) {
+    WhitespaceCount = 0;
   }
 
   // Reached the eof without generating any useful token

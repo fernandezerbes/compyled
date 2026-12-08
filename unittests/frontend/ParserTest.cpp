@@ -1776,7 +1776,7 @@ TEST(ParserFile, EmptyFile) {
   expectFile("\n\n", {});
 }
 
-TEST(ParserFile, DISABLED_EmptyFileWithComments) {
+TEST(ParserFile, EmptyFileWithComments) {
   expectFile("# just a comment\n", {});
   expectFile("   \n  # comment\n\n", {});
 }
@@ -1792,11 +1792,11 @@ TEST(ParserFile, SeveralStatements) {
              {"(decl x int 1)", "(decl y float 2.0)", "(augassign += x 1)"});
 }
 
-TEST(ParserFile, DISABLED_BlankLinesAndCommentsBetweenStatements) {
+TEST(ParserFile, BlankLinesAndCommentsBetweenStatements) {
   expectFile("x = 1\n\n# comment\n\ny = 2\n", {"(assign [x] 1)", "(assign [y] 2)"});
 }
 
-TEST(ParserFile, DISABLED_BlankLinesAndCommentsInsideBlocks) {
+TEST(ParserFile, BlankLinesAndCommentsInsideBlocks) {
   expectStmt("if x:\n    a = 1\n\n    # comment\n    b = 2\n",
              "(if x (block (assign [a] 1) (assign [b] 2)) [] _)");
 }

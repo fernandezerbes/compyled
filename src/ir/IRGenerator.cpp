@@ -59,19 +59,16 @@ ConsistentValues makeConsistentValuesForArithmeticOp(llvm::Value *Lhs, llvm::Val
   if (Lhs->getType()->isIntegerTy() && Rhs->getType()->isIntegerTy()) {
     Result.anyFloat = false;
     if (Lhs->getType()->isIntegerTy(BOOLEAN_WIDTH) && Rhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      Result.Lhs =
-          IRBuilder.CreateZExt(Lhs, Rhs->getType(), Lhs->getName() + ".zext", /*IsNonNeg=*/true);
+      Result.Lhs = IRBuilder.CreateZExt(Lhs, Rhs->getType(), Lhs->getName() + ".zext");
     } else if (Lhs->getType()->isIntegerTy(INTEGER_WIDTH) &&
                Rhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Result.Rhs =
-          IRBuilder.CreateZExt(Rhs, Lhs->getType(), Rhs->getName() + ".zext", /*IsNonNeg=*/true);
+      Result.Rhs = IRBuilder.CreateZExt(Rhs, Lhs->getType(), Rhs->getName() + ".zext");
     }
   } else if (Lhs->getType()->isFloatingPointTy()) {
     if (Rhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
       Result.Rhs = IRBuilder.CreateSIToFP(Rhs, Lhs->getType(), Rhs->getName() + ".fp");
     } else if (Rhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Result.Rhs =
-          IRBuilder.CreateUIToFP(Rhs, Lhs->getType(), Rhs->getName() + ".fp", /*IsNonNeg=*/true);
+      Result.Rhs = IRBuilder.CreateUIToFP(Rhs, Lhs->getType(), Rhs->getName() + ".fp");
     } else if (!Rhs->getType()->isFloatingPointTy()) {
       assert(false && "Unsupported Rhs type.");
     }
@@ -79,8 +76,7 @@ ConsistentValues makeConsistentValuesForArithmeticOp(llvm::Value *Lhs, llvm::Val
     if (Lhs->getType()->isIntegerTy(INTEGER_WIDTH)) {
       Result.Lhs = IRBuilder.CreateSIToFP(Lhs, Rhs->getType(), Lhs->getName() + ".fp");
     } else if (Lhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Result.Lhs =
-          IRBuilder.CreateUIToFP(Lhs, Rhs->getType(), Lhs->getName() + ".fp", /*IsNonNeg=*/true);
+      Result.Lhs = IRBuilder.CreateUIToFP(Lhs, Rhs->getType(), Lhs->getName() + ".fp");
     } else if (!Lhs->getType()->isFloatingPointTy()) {
       assert(false && "Unsupported Lhs type.");
     }
@@ -570,9 +566,14 @@ llvm::Value *IRGenerator::loadValue(llvm::Value *ValueAddr, const std::string_vi
 void IRGenerator::storeValue(const Expr *Lhs, llvm::Value *Value) {
   auto *LhsValue = evaluateAddress(Lhs);
   auto *LhsAllocInst = static_cast<llvm::AllocaInst *>(LhsValue);
-  if (LhsAllocInst->getAllocatedType()->isFloatingPointTy() && Value->getType()->isIntegerTy()) {
-    Value =
-        IRBuilder_.CreateSIToFP(Value, LhsAllocInst->getAllocatedType(), Value->getName() + ".fp");
+  if (LhsAllocInst->getAllocatedType()->isFloatingPointTy()) {
+    if (Value->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+      Value = IRBuilder_.CreateUIToFP(Value, LhsAllocInst->getAllocatedType(),
+                                      Value->getName() + ".fp");
+    } else if (Value->getType()->isIntegerTy(INTEGER_WIDTH)) {
+      Value = IRBuilder_.CreateSIToFP(Value, LhsAllocInst->getAllocatedType(),
+                                      Value->getName() + ".fp");
+    }
   }
   assert(LhsAllocInst->getAllocatedType() == Value->getType() &&
          "Lhs and Rhs must have the same type");
@@ -686,9 +687,8 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
       Base = IRBuilder_.CreateSIToFP(LhsValue, llvm::Type::getDoubleTy(Context_),
                                      LhsValue->getName() + ".fp");
     } else if (LhsValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
-      Base = IRBuilder_.CreateZExt(LhsValue, llvm::Type::getDoubleTy(Context_),
-                                   LhsValue->getName() + ".ext",
-                                   /*IsNonNeg=*/true);
+      Base = IRBuilder_.CreateUIToFP(LhsValue, llvm::Type::getDoubleTy(Context_),
+                                     LhsValue->getName() + ".fp");
     }
 
     if (RhsValue->getType()->isIntegerTy()) {

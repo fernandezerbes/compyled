@@ -1,4 +1,3 @@
-# XFAIL: *
 # RUN: rm -rf %t && mkdir -p %t
 # RUN: %python %s > %t/python.out
 # RUN: cpy %s -O0 -o %t/O0

@@ -72,7 +72,7 @@ ConsistentValues makeConsistentValuesForArithmeticOp(llvm::Value *Lhs, llvm::Val
     } else if (Rhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
       Result.Rhs =
           IRBuilder.CreateUIToFP(Rhs, Lhs->getType(), Rhs->getName() + ".fp", /*IsNonNeg=*/true);
-    } else {
+    } else if (!Rhs->getType()->isFloatingPointTy()) {
       assert(false && "Unsupported Rhs type.");
     }
   } else if (Rhs->getType()->isFloatingPointTy()) {
@@ -81,7 +81,7 @@ ConsistentValues makeConsistentValuesForArithmeticOp(llvm::Value *Lhs, llvm::Val
     } else if (Lhs->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
       Result.Lhs =
           IRBuilder.CreateUIToFP(Lhs, Rhs->getType(), Lhs->getName() + ".fp", /*IsNonNeg=*/true);
-    } else {
+    } else if (!Lhs->getType()->isFloatingPointTy()) {
       assert(false && "Unsupported Lhs type.");
     }
   } else {

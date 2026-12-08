@@ -1,8 +1,10 @@
 
 #include "CodeGenerator.h"
+#include <filesystem>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Support/CodeGen.h>
+#include <llvm/Support/Program.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Target/TargetMachine.h>
@@ -15,7 +17,7 @@
 
 namespace compyled::codegen {
 
-void generateObjectFile(llvm::Module &Module, const std::string_view Path) {
+void generateObjectFile(llvm::Module &Module, const std::filesystem::path &ObjectFilePath) {
   // Adapted from https://llvm.org/docs/tutorial/MyFirstLanguageFrontend/LangImpl08.html
   llvm::InitializeNativeTarget();
   llvm::InitializeNativeTargetAsmParser();
@@ -38,7 +40,7 @@ void generateObjectFile(llvm::Module &Module, const std::string_view Path) {
                                                    TargetOptions, llvm::Reloc::PIC_);
 
   auto ErrorCode = std::error_code();
-  auto OutputStream = llvm::raw_fd_ostream(Path, ErrorCode);
+  auto ObjectFileStream = llvm::raw_fd_ostream(ObjectFilePath.c_str(), ErrorCode);
   if (ErrorCode) {
     throw std::runtime_error("Could not create output file");
   }
@@ -46,12 +48,26 @@ void generateObjectFile(llvm::Module &Module, const std::string_view Path) {
   auto PassManager = llvm::legacy::PassManager();
   auto FileType = llvm::CodeGenFileType::ObjectFile;
 
-  if (TargetMachine->addPassesToEmitFile(PassManager, OutputStream, nullptr, FileType)) {
+  if (TargetMachine->addPassesToEmitFile(PassManager, ObjectFileStream, nullptr, FileType)) {
     throw std::runtime_error("The target machine can't emit a file of this type");
   }
 
   PassManager.run(Module);
-  OutputStream.flush();
+  ObjectFileStream.flush();
+}
+
+void generateExecutableFile(const std::filesystem::path &ObjectFilePath,
+                            const std::filesystem::path &ExecutableFilePath) {
+  auto cc = llvm::sys::findProgramByName("cc");
+  if (!cc) {
+    throw std::runtime_error(
+        "compyled needs a C compiler installed on the system for linking with C functions");
+  }
+
+  if (llvm::sys::ExecuteAndWait(
+          *cc, {*cc, ObjectFilePath.c_str(), "-o", ExecutableFilePath.c_str()}) < 0) {
+    throw std::runtime_error("Error linking object file");
+  }
 }
 
 } // namespace compyled::codegen

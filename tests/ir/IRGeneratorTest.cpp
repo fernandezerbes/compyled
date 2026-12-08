@@ -1,7 +1,6 @@
 #include "ir/IRGenerator.h"
 #include "frontend/Parser.h"
 #include "frontend/Tokenizer.h"
-#include <fstream>
 #include <gtest/gtest.h>
 
 using namespace compyled;
@@ -20,6 +19,5 @@ TEST(Basic, CanGenerateIR) {
   auto Program = parser::parseFile(Tokenizer);
   auto Generator = ir::IRGenerator(Program.get());
   Generator.generate();
-  auto file = std::ofstream("program.ll");
-  Generator.printIR(file);
+  ir::generateIRFile(Generator.getModule(), "program.ll");
 }

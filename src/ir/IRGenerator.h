@@ -2,6 +2,7 @@
 
 #include "frontend/AST.h"
 #include "frontend/Tokenizer.h"
+#include <filesystem>
 #include <llvm/ADT/ScopedHashTable.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/IR/Attributes.h>
@@ -12,10 +13,11 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Use.h>
 #include <llvm/IR/Value.h>
-#include <ostream>
 #include <unordered_map>
 
 namespace compyled::ir {
+
+void generateIRFile(llvm::Module &Module, const std::filesystem::path &FilePath);
 
 class IRGenerator : public ast::visitor::Visitor {
 public:
@@ -23,7 +25,7 @@ public:
   ~IRGenerator() override = default;
 
   void generate();
-  void printIR(std::ostream &OStream) const;
+  llvm::Module &getModule();
 
   void visit(const ast::Value<types::IntegerType> *Value) override;
   void visit(const ast::Value<types::FloatType> *Value) override;
@@ -79,8 +81,6 @@ private:
                   llvm::BasicBlock *EndBB);
   // If a block in if/elif statements is not terminated, add a branch to the if-end block.
   void branchIfCurrentBBNotTerminated(llvm::BasicBlock *EndBB);
-
-  void debugIR() const;
 
   const ast::Program *Program_;
   SymbolTableTy SymbolTable_;

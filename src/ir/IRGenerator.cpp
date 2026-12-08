@@ -108,6 +108,16 @@ ConsistentValues makeConsistentValuesForFloatOp(llvm::Value *Lhs, llvm::Value *R
 
 using namespace ast;
 
+void generateIRFile(llvm::Module &Module, const std::filesystem::path &FilePath) {
+  auto ErrorCode = std::error_code();
+  auto LLVMFileStream = llvm::raw_fd_ostream(FilePath.c_str(), ErrorCode);
+  if (ErrorCode) {
+    throw std::runtime_error("Could not create LLVM IR file");
+  }
+  Module.print(LLVMFileStream, nullptr);
+  LLVMFileStream.flush();
+}
+
 IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), ModuleScope_(SymbolTable_), Context_(),
       Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_),
@@ -124,10 +134,7 @@ void IRGenerator::generate() {
   }
 }
 
-void IRGenerator::printIR(std::ostream &OStream) const {
-  auto LLVMOStream = llvm::raw_os_ostream(OStream);
-  Module_.print(LLVMOStream, nullptr);
-}
+llvm::Module &IRGenerator::getModule() { return Module_; }
 
 void IRGenerator::visit(const Value<types::IntegerType> *Value) {
   LastValue_ = IRBuilder_.getInt64(Value->get());
@@ -867,11 +874,6 @@ void IRGenerator::branchIfCurrentBBNotTerminated(llvm::BasicBlock *EndBB) {
   if (!IRBuilder_.GetInsertBlock()->getTerminator()) {
     IRBuilder_.CreateBr(EndBB);
   }
-}
-
-void IRGenerator::debugIR() const {
-  std::ofstream os{"debug.ll"};
-  printIR(os);
 }
 
 } // namespace compyled::ir

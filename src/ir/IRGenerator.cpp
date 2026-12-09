@@ -497,7 +497,6 @@ void IRGenerator::visit(const Program *Program) {
   auto *MainFunction = makeMainFunction();
   visitor::Visitor::visit(Program);
   IRBuilder_.CreateRet(IRBuilder_.getInt32(0));
-  generateIRFile(Module_, "debug.ll");
   const auto HasErrors = llvm::verifyFunction(*MainFunction, &llvm::errs());
   if (HasErrors) {
     throw std::runtime_error("main function has errors");

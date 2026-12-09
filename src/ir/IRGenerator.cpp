@@ -218,7 +218,14 @@ void IRGenerator::visit(const FunctionCall *FunctionCall) {
         Args[Index] = evaluate(Parameter->defaultValue());
       }
     }
-    LastValue_ = IRBuilder_.CreateCall(FunctionValue, Args, llvm::StringRef(FunctionName) + ".ret");
+
+    // If a call instruction has a name it must return a value.
+    if (FunctionValue->getReturnType() == llvm::Type::getVoidTy(Context_)) {
+      LastValue_ = IRBuilder_.CreateCall(FunctionValue, Args);
+    } else {
+      LastValue_ =
+          IRBuilder_.CreateCall(FunctionValue, Args, llvm::StringRef(FunctionName) + ".ret");
+    }
   }
 }
 
@@ -490,6 +497,7 @@ void IRGenerator::visit(const Program *Program) {
   auto *MainFunction = makeMainFunction();
   visitor::Visitor::visit(Program);
   IRBuilder_.CreateRet(IRBuilder_.getInt32(0));
+  generateIRFile(Module_, "debug.ll");
   const auto HasErrors = llvm::verifyFunction(*MainFunction, &llvm::errs());
   if (HasErrors) {
     throw std::runtime_error("main function has errors");

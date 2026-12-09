@@ -403,7 +403,10 @@ void IRGenerator::visit(const ForStmt *ForStmt) {
 
   IRBuilder_.SetInsertPoint(ForBodyBB);
   visitChild(ForStmt->block());
-  IRBuilder_.CreateBr(ForIncBB);
+  if (!IRBuilder_.GetInsertBlock()->getTerminator()) {
+    // Only create a branch if the body hasn't terminated already, e.g. by a return statement.
+    IRBuilder_.CreateBr(ForIncBB);
+  }
 
   IRBuilder_.SetInsertPoint(ForIncBB);
   LoopVariableValue = loadValue(LoopVariableAddr, ForStmt->loopVariable()->name());

@@ -204,7 +204,7 @@ return:                                           ; preds = %while.cond
 declare i32 @printf(ptr, ...)
 ```
 
-# AI uses
+# AI usage
 
 > [!NOTE]
-> AI usage disclosure: the source code of `compyled` is fully **human**-generated because one of the goals is to *learn* about compiler construction with LLVM. I've used AI-assisted code generation for testing (almost everything under [/test](test) and [/unittests](unittests)).
+> The source code of `compyled` is fully **human**-generated because one of the goals is to *learn* about compiler construction with LLVM. I've used AI-assisted code generation for testing (the majority of code under [/test](test) and [/unittests](unittests)).

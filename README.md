@@ -66,7 +66,7 @@ def power_mod(base: int, exponent: int, modulus: int) -> int:
 print(power_mod(2, 10, 1000), power_mod(3, 200, 10007), power_mod(7, 0, 13))
 ```
 
-Note that all variables must be typed and every definition needs a value. To compile this, you can compile and run with:
+Note that all variables must be typed and every definition needs a value. You can compile and run this program with:
 
 ```bash
 # Compile

@@ -734,8 +734,15 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
       // When any of the left and right values are floats, the integer division in python behaves
       // like lhs // rhs == (lhs - lhs % rhs) / rhs. We emulate that behavior by generating
       // instructions for the expression on the right.
-      auto *Modulo = IRBuilder_.CreateFRem(ConsistentValues.Lhs, ConsistentValues.Rhs, "div.mod");
-      auto *Subtraction = IRBuilder_.CreateFSub(ConsistentValues.Lhs, Modulo, "div.sub");
+      // LLVM's frem works like libm's fmod function, which is not the same as the modulus.
+      // The modulus can be computed with: lhs % rhs = fmod(fmod(lhs, rhs) + rhs, rhs).
+      // See https://llvm.org/docs/LangRef.html#frem-instruction and
+      // https://man7.org/linux/man-pages/man3/fmod.3.html
+      auto *Remainder =
+          IRBuilder_.CreateFRem(ConsistentValues.Lhs, ConsistentValues.Rhs, "div.rem");
+      auto *RemainderPlusRhs = IRBuilder_.CreateFAdd(Remainder, ConsistentValues.Rhs, "div.remrhs");
+      auto *Modulus = IRBuilder_.CreateFRem(RemainderPlusRhs, ConsistentValues.Rhs, "div.mod");
+      auto *Subtraction = IRBuilder_.CreateFSub(ConsistentValues.Lhs, Modulus, "div.sub");
       Value = IRBuilder_.CreateFDiv(Subtraction, ConsistentValues.Rhs, "div");
     } else {
       // Both are integers, just use normal integer division.

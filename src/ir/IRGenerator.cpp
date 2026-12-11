@@ -784,8 +784,19 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
   case lexer::OperatorType::AugassignModulo:
   case lexer::OperatorType::Modulo: {
     auto ConsistentValues = makeConsistentValuesForArithmeticOp(LhsValue, RhsValue, IRBuilder_);
-    const auto Op = ConsistentValues.anyFloat ? llvm::Instruction::FRem : llvm::Instruction::SRem;
-    Value = IRBuilder_.CreateBinOp(Op, ConsistentValues.Lhs, ConsistentValues.Rhs, "mod");
+    if (ConsistentValues.anyFloat) {
+      // LLVM's frem works like libm's fmod function, which is not the same as the modulus.
+      // The modulus can be computed with: lhs % rhs = fmod(fmod(lhs, rhs) + rhs, rhs).
+      // See https://llvm.org/docs/LangRef.html#frem-instruction and
+      // https://man7.org/linux/man-pages/man3/fmod.3.html
+      auto *Remainder =
+          IRBuilder_.CreateFRem(ConsistentValues.Lhs, ConsistentValues.Rhs, "mod.rem");
+      auto *RemainderPlusRhs = IRBuilder_.CreateFAdd(Remainder, ConsistentValues.Rhs, "mod.remrhs");
+      Value = IRBuilder_.CreateFRem(RemainderPlusRhs, ConsistentValues.Rhs, "mod");
+    } else {
+      // Both are integers, just use normal remainder.
+      Value = IRBuilder_.CreateSRem(ConsistentValues.Lhs, ConsistentValues.Rhs, "div");
+    }
     break;
   }
   // TODO: Implement

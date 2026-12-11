@@ -1,4 +1,3 @@
-# XFAIL: *
 # RUN: rm -rf %t && mkdir -p %t
 # RUN: %python %s > %t/python.out
 # RUN: cpy %s -O0 -o %t/O0
@@ -9,4 +8,4 @@
 # RUN: diff %t/python.out %t/O2.out
 
 four: int = 4
-print(four ** 0.5 > 1, four ** 0.5 < 3, four ** 1.5 > 7)
+print(four**0.5 > 1, four**0.5 < 3, four**1.5 > 7)

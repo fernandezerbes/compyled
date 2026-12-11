@@ -1,4 +1,3 @@
-# XFAIL: *
 # RUN: rm -rf %t && mkdir -p %t
 # RUN: %python %s > %t/python.out
 # RUN: cpy %s -O0 -o %t/O0
@@ -10,5 +9,5 @@
 
 base: int = 3
 exponent: int = 4
-print(base ** exponent, 2 ** 10, 5 ** 0, (-3) ** 3)
-print(2 ** 3 ** 2, -2 ** 2)
+print(base**exponent, 2**10, 5**0, (-3) ** 3)
+print(2**3**2, -(2**2))

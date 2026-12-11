@@ -702,9 +702,15 @@ llvm::Value *IRGenerator::createBinaryOperation(llvm::Value *LhsValue, llvm::Val
     }
 
     if (RhsValue->getType()->isIntegerTy()) {
+      // The powi intrinsic doeesn't work with a 64-bit integer.
+      // As a workaround, we cast the integer to a double, compute the power, and cast it back.
       // See https://llvm.org/docs/LangRef.html#llvm-powi-intrinsic
-      Value = IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::powi, {Base, RhsValue},
-                                         /*FMFSource=*/{}, "pow");
+      auto *Exponent = IRBuilder_.CreateSIToFP(RhsValue, llvm::Type::getDoubleTy(Context_),
+                                               RhsValue->getName() + ".fp");
+      auto *PowerFP =
+          IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::pow, {Base, Exponent},
+                                     /*FMFSource=*/{}, "pow.fp");
+      Value = IRBuilder_.CreateFPToSI(PowerFP, RhsValue->getType(), "pow");
     } else {
       // See https://llvm.org/docs/LangRef.html#llvm-pow-intrinsic
       Value = IRBuilder_.CreateIntrinsic(Base->getType(), llvm::Intrinsic::pow, {Base, RhsValue},

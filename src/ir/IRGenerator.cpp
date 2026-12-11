@@ -4,7 +4,6 @@
 #include <cassert>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/ADT/Twine.h>
@@ -118,7 +117,7 @@ IRGenerator::IRGenerator(const Program *Program)
     : Program_(Program), SymbolTable_(), ModuleScope_(SymbolTable_), Context_(),
       Module_(sourceToModuleName(Program->sourceFileName()), Context_), IRBuilder_(Context_),
       LLVMToASTFunction_(), LastValue_(), ShouldLoad_(true), ContinueTargetBB_(nullptr),
-      BreakTargetBB_(nullptr) {
+      BreakTargetBB_(nullptr), IsFunctionPassed_(false) {
   Module_.setSourceFileName(Program->sourceFileName());
 }
 
@@ -189,12 +188,19 @@ void IRGenerator::visit(const FunctionDeclaration *FunctionDeclaration) {
     ReturnBB->setName("return");
   }
 
+  if (IsFunctionPassed_) {
+    // If the function has a pass, it's just a declaration.
+    // Deleting the body makes it a declaration.
+    Function->deleteBody();
+  }
+
   const auto HasErrors = llvm::verifyFunction(*Function, &llvm::errs());
   if (HasErrors) {
     throw std::runtime_error(std::format("{} function has errors", FunctionName));
   }
 
   IRBuilder_.SetInsertPoint(StartInsertionPoint);
+  IsFunctionPassed_ = false;
 }
 
 void IRGenerator::visit(const FunctionCall *FunctionCall) {
@@ -474,9 +480,7 @@ void IRGenerator::visit(const WhileStmt *WhileStmt) {
   ContinueTargetBB_ = PrevContinueTargetBB;
 }
 
-// void IRGenerator::visit(const GlobalStmt *GlobalStmt) {
-//   // SymbolTable_.insertIntoScope(GlobalScope_)
-// }
+void IRGenerator::visit(const PassStmt *GlobalStmt) { IsFunctionPassed_ = true; }
 
 void IRGenerator::visit(const ContinueStmt *ContinueStmt) {
   IRBuilder_.CreateBr(ContinueTargetBB_);

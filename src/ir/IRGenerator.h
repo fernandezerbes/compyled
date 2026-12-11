@@ -42,7 +42,7 @@ public:
   void visit(const ast::IfStmt *IfStmt) override;
   void visit(const ast::ForStmt *ForStmt) override;
   void visit(const ast::WhileStmt *WhileStmt) override;
-  // void visit(const ast::GlobalStmt *GlobalStmt) override;
+  void visit(const ast::PassStmt *PassStmt) override;
   void visit(const ast::ContinueStmt *ContinueStmt) override;
   void visit(const ast::BreakStmt *BreakStmt) override;
   void visit(const ast::ReturnStmt *ReturnStmt) override;
@@ -93,6 +93,7 @@ private:
   bool ShouldLoad_;
   llvm::BasicBlock *ContinueTargetBB_;
   llvm::BasicBlock *BreakTargetBB_;
+  bool IsFunctionPassed_;
 };
 
 } // namespace compyled::ir

@@ -807,28 +807,28 @@ void IRGenerator::createPrintCall(const FunctionCall *FunctionCall) {
   const auto ArgsCount = FunctionCall->arguments().size();
   auto ArgValues = std::vector<llvm::Value *>(ArgsCount + 1uz);
   // Python's print function prints whitespace-separated values.
-  // The formatting string will have 3 characters per argument ('%' + ['f','d','s'] + whitespace
-  // or newline), except for the last arguments that needs only two (no whitespace);
-  const auto StringSize = ArgsCount > 0 ? ArgsCount * 3 : 1;
-  auto FormatString = std::string(StringSize, ' ');
-  auto Pos = 0uz;
+  // floats are formated with %.17g, ints with %lld, and bools with %s with 'True' and 'False'
+  // values.
+  auto FormatString = std::string();
   for (const auto &[Index, Arg] : FunctionCall->arguments() | std::views::enumerate) {
     auto *ArgValue = evaluate(Arg.get());
-    FormatString[Pos] = '%';
+    FormatString += '%';
     if (ArgValue->getType()->isFloatingPointTy()) {
-      FormatString[Pos + 1] = 'f';
+      FormatString += ".17g";
     } else if (ArgValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
-      FormatString[Pos + 1] = 'd';
+      FormatString += "lld";
     } else if (ArgValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
       // Python prints boolean values as 'True' or 'False'
       ArgValue = createBooleanString(ArgValue);
-      FormatString[Pos + 1] = 's';
+      FormatString += 's';
     }
-    Pos += 3uz;
+    if (Index < ArgsCount - 1) {
+      FormatString += ' ';
+    }
     ArgValues[Index + 1] = ArgValue;
   }
   // Python's print function always prints a newline at the end
-  FormatString[StringSize - 1] = '\n';
+  FormatString += '\n';
   // The first argument to printf is the formatting string
   ArgValues.front() = IRBuilder_.CreateGlobalString(FormatString, "print.fmt");
 

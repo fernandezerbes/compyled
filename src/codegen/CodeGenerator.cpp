@@ -64,8 +64,9 @@ void generateExecutableFile(const std::filesystem::path &ObjectFilePath,
         "compyled needs a C compiler installed on the system for linking with C functions");
   }
 
+  // Link libmath so that calls to pow and other math functions are resolved.
   if (llvm::sys::ExecuteAndWait(
-          *cc, {*cc, ObjectFilePath.c_str(), "-o", ExecutableFilePath.c_str()}) < 0) {
+          *cc, {*cc, ObjectFilePath.c_str(), "-o", ExecutableFilePath.c_str(), "-lm"}) < 0) {
     throw std::runtime_error("Error linking object file");
   }
 }

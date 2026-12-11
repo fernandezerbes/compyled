@@ -216,8 +216,27 @@ void IRGenerator::visit(const FunctionCall *FunctionCall) {
     std::vector<llvm::Value *> Args(FunctionDeclaration->parameters().size());
     for (const auto [Index, Parameter] :
          FunctionDeclaration->parameters() | std::views::enumerate) {
+      auto *ArgType = astToIrType(Parameter->type()->get());
       if (Index < FunctionCall->arguments().size()) {
-        Args[Index] = evaluate(FunctionCall->arguments()[Index].get());
+        auto *ArgValue = evaluate(FunctionCall->arguments()[Index].get());
+        if (ArgValue->getType()->isIntegerTy() && ArgType->isFloatingPointTy()) {
+          if (ArgValue->getType()->isIntegerTy(BOOLEAN_WIDTH)) {
+            ArgValue = IRBuilder_.CreateUIToFP(ArgValue, ArgType);
+          } else if (ArgValue->getType()->isIntegerTy(INTEGER_WIDTH)) {
+            ArgValue = IRBuilder_.CreateSIToFP(ArgValue, ArgType);
+          } else {
+            assert(false);
+          }
+        } else if (ArgValue->getType()->isFloatingPointTy() && ArgType->isIntegerTy()) {
+          if (ArgType->isIntegerTy(BOOLEAN_WIDTH)) {
+            ArgValue = IRBuilder_.CreateFPToUI(ArgValue, ArgType);
+          } else if (ArgType->isIntegerTy(INTEGER_WIDTH)) {
+            ArgValue = IRBuilder_.CreateFPToSI(ArgValue, ArgType);
+          } else {
+            assert(false);
+          }
+        }
+        Args[Index] = ArgValue;
       } else {
         assert(Parameter->defaultValue() &&
                "Caller must provide arguments for all non-default parameters");

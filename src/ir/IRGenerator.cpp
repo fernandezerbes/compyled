@@ -430,12 +430,27 @@ void IRGenerator::visit(const ForStmt *ForStmt) {
   if (ForElseBB) {
     Function->insert(Function->end(), ForElseBB);
     IRBuilder_.SetInsertPoint(ForElseBB);
+
+    // The loop variable must be adjusted. Python leaves the value of the last iteration before the
+    // increment. We do a subtraction to bring it back to that value.
+    LoopVariableValue = loadValue(LoopVariableAddr, ForStmt->loopVariable()->name());
+    LoopVariableValue = IRBuilder_.CreateSub(LoopVariableValue, Step, "inc");
+    storeValue(ForStmt->loopVariable(), LoopVariableValue);
+
     visitChild(ForStmt->elseBlock());
     IRBuilder_.CreateBr(ForEndBB);
   }
 
   Function->insert(Function->end(), ForEndBB);
   IRBuilder_.SetInsertPoint(ForEndBB);
+
+  if (!ForElseBB) {
+    // If there's no for-else block, we still need to adjust the loop variable.
+    LoopVariableValue = loadValue(LoopVariableAddr, ForStmt->loopVariable()->name());
+    LoopVariableValue = IRBuilder_.CreateSub(LoopVariableValue, Step, "inc");
+    storeValue(ForStmt->loopVariable(), LoopVariableValue);
+  }
+
   BreakTargetBB_ = PrevBreakTargetBB;
   ContinueTargetBB_ = PrevContinueTargetBB;
 }
